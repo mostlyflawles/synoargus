@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.4 (build 22) – 2026-12-09
+- **Save at the top:** the Save button sits at the top, below the tabs, and appears only when something has been changed (cameras, notifications, watch, modes, other). It stays in place while scrolling. The model loading note is now shown below the model choice.
+- **No more blocked address after a password change:** before, SynoArgus tried to log in again for every call to Surveillance Station (a running watch makes several per second), so a changed password got the address blocked by DSM's auto block within seconds (DSM code 407).
+  - One login attempt at a time; calls waiting meanwhile get the same answer.
+  - After a wrong password, disabled account, two-step verification or blocked address SynoArgus stops trying and tries again when the settings are saved, with *Try again now* under Status, or after 15 minutes. Network errors give waits from 10 s up to 5 minutes.
+  - **⚠ Synology login** in the header and a panel under Status show why and when the next attempt is made.
+  - **Notification** to all active notifications when the login stops working and when it works again (Settings > Other > Surveillance Station, on by default).
+  - Logging in to SynoArgus with an account that may only use Surveillance Station now also works when DSM answers code 401.
+  - Warning under Settings > Other > Login, and in the setup, when only the service account may log in (a password change would lock you out).
+- **Test versions on GitHub:** a tag with a hyphen (e.g. `v1.1.4-b22`) builds the image as `test` and creates a pre-release; `latest` and the update check are not affected.
+
 ## 1.1.3 (build 21) – 2026-11-17
 - **Overview, playback of parts in the middle of a recording:** Surveillance Station sometimes sends only the first second of the part and fills the rest of the file with zeros. The browser then played one second, and SynoArgus fetched the next part (about 19 MB) for every second.
   - SynoArgus now reads how long each part really is. If a part is much shorter than asked for, it tries once whether Surveillance Station reads *playTimeMs* as the end point instead of the length, and uses that way from then on if it gives whole parts.

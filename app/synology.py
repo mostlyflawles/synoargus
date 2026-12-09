@@ -83,9 +83,17 @@ async def dsm_login_check(url, verify, user, password, otp=None):
                 return True
             last = j.get("error", {}).get("code", 100)
             log.info("DSM-inloggning för %s med session %s gav kod %s", user, session, last)
-            if last != 402:
+            if last not in (401, 402):   # konto som bara får använda Surveillance Station: pröva den sessionen
                 break
     raise SynologyError(last, auth=True)
+
+
+# Inloggningsfel som inte går över av sig själva. Vid dem slutar SynoArgus försöka (DSM spärrar annars adressen
+# efter några misslyckade inloggningar) och provar igen när inställningarna sparas eller testas, annars högst
+# en gång per LOGIN_RETRY_S.
+LOGIN_STOP = (400, 401, 402, 403, 404, 406, 407, 408, 409, 410, 411)
+LOGIN_RETRY_S = 900
+NET_BACKOFF = (10, 20, 40, 80, 160, 300)     # sekunder vid nätverksfel
 
 
 class SurveillanceStation:
@@ -95,6 +103,8 @@ class SurveillanceStation:
         self._lock = asyncio.Lock()
         self._client = None
         self._client_key = None
+        self.login_fail = None      # {"code", "error", "since", "next", "attempts", "stop"} när inloggningen inte fungerar
+        self.on_login_change = None  # anropas (fail-dict eller None) när inloggningen slutar/börjar fungera
 
     def _settings(self):
         s = self.cfg.get("synology")
@@ -112,20 +122,69 @@ class SurveillanceStation:
         return self._client
 
     def reset(self):
+        """Nya inställningar eller ett test: logga in på nytt och pröva direkt även efter ett inloggningsfel."""
         self.sid = None
+        if self.login_fail:
+            self.login_fail = {**self.login_fail, "next": 0}
+
+    def login_status(self):
+        f = self.login_fail
+        if not f:
+            return {"ok": True}
+        return {"ok": False, "code": f["code"], "error": f["error"], "since": f["since"],
+                "next": f["next"] or None, "attempts": f["attempts"], "stopped": f["stop"]}
+
+    def _fail(self, code, error, stop):
+        now = time.time()
+        prev = self.login_fail
+        attempts = (prev["attempts"] + 1) if prev else 1
+        wait = LOGIN_RETRY_S if stop else NET_BACKOFF[min(attempts, len(NET_BACKOFF)) - 1]
+        notified = bool(prev and prev.get("notified"))
+        self.login_fail = {"code": code, "error": error, "since": prev["since"] if prev else now,
+                           "next": now + wait, "attempts": attempts, "stop": stop, "notified": notified}
+        log.warning("Inloggning i Surveillance Station misslyckades: %s. Nytt försök om %d s eller när "
+                    "inställningarna sparas.", error, wait)
+        # notis: direkt vid fel som inte går över av sig själva, vid nätverksfel först när det har hållit på en stund
+        if not notified and (stop or attempts >= 4) and self.on_login_change:
+            self.login_fail["notified"] = True
+            self._notify(self.login_fail)
+
+    def _notify(self, fail):
+        try:
+            res = self.on_login_change(fail)
+            if asyncio.iscoroutine(res):
+                asyncio.ensure_future(res)
+        except Exception as e:
+            log.warning("Notis om inloggningen: %s", e)
 
     async def _login(self):
         url, user, password, _ = self._settings()
         if not url or not user:
             raise SynologyError(0, tr("Synology-anslutningen är inte inställd"))
-        r = await self._http().post(url + "/webapi/entry.cgi", data={
-            "api": "SYNO.API.Auth", "version": "6", "method": "login",
-            "account": user, "passwd": password, "session": "SurveillanceStation", "format": "sid"})
-        j = r.json()
+        f = self.login_fail
+        if f and time.time() < f["next"]:      # vänta: varje misslyckat försök räknas av DSM:s spärr
+            raise SynologyError(f["code"], f["error"])
+        try:
+            r = await self._http().post(url + "/webapi/entry.cgi", data={
+                "api": "SYNO.API.Auth", "version": "6", "method": "login",
+                "account": user, "passwd": password, "session": "SurveillanceStation", "format": "sid"})
+            j = r.json()
+        except Exception as e:
+            err = SynologyError(0, tr("Kunde inte nå DSM på {url}: {e}", url=url, e=type(e).__name__))
+            self._fail(0, str(err), False)
+            raise err
         if not j.get("success"):
-            raise SynologyError(j.get("error", {}).get("code", 100), auth=True)
+            code = j.get("error", {}).get("code", 100)
+            err = SynologyError(code, auth=True)
+            self._fail(code, str(err), code in LOGIN_STOP)
+            raise err
         self.sid = j["data"]["sid"]
         log.info("Inloggad i Surveillance Station som %s", user)
+        if self.login_fail:
+            was = self.login_fail
+            self.login_fail = None
+            if was.get("notified") and self.on_login_change:
+                self._notify(None)
 
     async def _call(self, params, raw=False, retry=True):
         async with self._lock:

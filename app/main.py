@@ -27,12 +27,13 @@ from .detector import Detector
 from .engine import Engine
 from .evaluate import ModelEvaluator
 from .filters import draw
-from .i18n import tr
+from .i18n import lang, tr
 from .modes import ModeManager, SPECIAL as SPECIAL_MODES
 from .calibration import BusyError, CalibrationManager
 from . import calibration as calibration_mod
 from . import dispatch
 from . import mp4info
+from . import notifiers as notifiers_mod
 from . import streams as streams_mod
 from . import watch as watch_mod
 from .synology import SurveillanceStation, SynologyError, dsm_login_check, find_md_params, find_rules
@@ -238,7 +239,7 @@ async def check_update(force=False):
             else:
                 r = await c.get(f"https://api.github.com/repos/{GITHUB_REPO}/tags", headers=headers)
                 r.raise_for_status()
-                tags = [t["name"] for t in r.json() if re.match(r"v?\d", t.get("name", ""))]
+                tags = [t["name"] for t in r.json() if re.match(r"v?\d", t.get("name", "")) and "-" not in t["name"]]   # inte testversioner
                 if tags:
                     latest = max(tags, key=_ver)
                     data.update(latest=latest, url=f"https://github.com/{GITHUB_REPO}/releases")
@@ -976,6 +977,54 @@ calib = CalibrationManager(config, engine, md_view_for)
 
 dispatcher = dispatch.Dispatcher(config)
 streams = streams_mod.Streams(config, ss)
+
+
+# ------------------------------------------------------------------ inloggningen i Surveillance Station
+async def _login_notice(fail):
+    """Notis till alla aktiva notifieringar när SynoArgus inte kan logga in i Surveillance Station (och när det
+    fungerar igen). Larm och bevakning slutar annars fungera utan att någon märker det."""
+    if not config.get("synology", "notify_login"):
+        return
+    if fail:
+        why = str(SynologyError(fail["code"], auth=True)) if fail["code"] else tr("NAS:en svarar inte")
+        text = tr("SynoArgus kan inte logga in i Surveillance Station: {why}. Larm och bevakning fungerar inte "
+                  "förrän det är löst. Kontrollera användare och lösenord under Inställningar > Övrigt.", why=why)
+    else:
+        text = tr("SynoArgus är inloggad i Surveillance Station igen.")
+    event = {"camera": "Surveillance Station", "types": [], "detections": [], "event_id": None, "lang": lang(),
+             "message": text, "watch_event": text, "watch_key": "login_failed" if fail else "login_ok",
+             "time": datetime.now().astimezone().isoformat(timespec="seconds"), "image_url": None}
+    targets = [n for n in config.get("notifiers") or [] if n.get("enabled", True)]
+    results = await asyncio.gather(*(notifiers_mod.send(n, event, None) for n in targets))
+    log.info("Notis om inloggningen skickad till %d av %d notifieringar", sum(1 for ok, _ in results if ok), len(targets))
+
+
+def _on_login_change(fail):
+    asyncio.get_running_loop().create_task(_login_notice(fail), context=contextvars.Context())
+
+
+ss.on_login_change = _on_login_change
+
+
+@app.get("/api/synology/status")
+async def synology_status(request: Request):
+    require(request)
+    return ss.login_status()
+
+
+@app.post("/api/synology/retry")
+async def synology_retry(request: Request):
+    """Försök logga in nu (i stället för att vänta på nästa försök)."""
+    require(request)
+    ss.reset()
+    try:
+        await ss.list_cameras()
+    except SynologyError:
+        pass
+    except Exception:
+        pass
+    return ss.login_status()
+
 
 
 # ------------------------------------------------------------------ översikt (livebild och inspelningar)
@@ -1908,6 +1957,7 @@ async def status(request: Request):
         st = engine.state.get(name)
         cams[name] = {"busy": st.busy, "last": st.last_result, "last_alarm": st.last_alarm or None} if st else {}
     return {"detector": detector.status(), "cameras": cams, "recent": engine.recent[:30], "paused": engine.paused,
+            "synology": ss.login_status(),
             "update": _update["data"], "mode": modes.info(), "priority": _priority(),
             "watch": {k: v for k, v in watch.status().items() if k != "log"}, "storage": await _usage(),
             **storage.stats()}

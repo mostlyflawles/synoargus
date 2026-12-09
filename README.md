@@ -215,6 +215,11 @@ GitHub Actions runs them on every push and before every image build (`.github/wo
 4. **First time only:** on GitHub, open your profile > Packages > `synoargus` (and `synoargus-converter`) >
    Package settings > *Change visibility* > **Public**. Otherwise the NAS cannot pull the images without logging in.
 
+**Test version:** a tag with a hyphen, e.g. `git tag v1.1.4-b22`, builds the images with the tags `1.1.4-b22` and `test`
+(never `latest`) and creates a **pre-release**. Point the image in your compose file to `ghcr.io/<owner>/synoargus:test` to try it,
+and back to `latest` afterwards. Users on `latest` are not affected, and the update check ignores test versions.
+Running the workflow by hand (without a tag) also only gives `test`.
+
 The update check in SynoArgus compares `APP_VERSION` with the latest release/tag of the repository
 (`SYNOARGUS_REPO` environment variable, default `mostlyflawles/synoargus`).
 

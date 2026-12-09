@@ -127,7 +127,7 @@ async function renderWatch() {
     <div class="small" style="margin-top:6px"><b>${t('Stoppa')}</b></div>${copyRow('wUrlStop', url('stop'))}
     <div class="small" style="margin-top:6px"><b>Status</b></div>${copyRow('wUrlStatus', url('status'))}
   </div>
-  <div class="row"><button class="btn primary" id="wSave">${t('Spara')}</button>
+  <div class="row"><button class="btn primary save-orig" id="wSave">${t('Spara')}</button>
     ${saved ? `<button class="btn danger" id="wDel">${t('Ta bort bevakningen')}</button>` : ''}</div>`;
 
   $$('.camlist .chip').forEach(b => b.onclick = () => { if (b.dataset.cam === S.wcam || !confirmLeave()) return; S.wcam = b.dataset.cam; render(); });
@@ -146,7 +146,7 @@ async function renderWatch() {
     return Wt;
   };
   let snap = JSON.stringify(collect());
-  S.dirty = () => !!$('#wSave') && JSON.stringify(collect()) !== snap;
+  S.dirty = () => !!$('#wSave') && ((!saved && !!Wt.zone) || JSON.stringify(collect()) !== snap); S.saveBtn = '#wSave';
   $('#wEvents').addEventListener('change', e => {
     const box = e.target.closest('.wev'); if (box && e.target.dataset.f === 'on') box.querySelector('.wev-body').hidden = !e.target.checked;
   });

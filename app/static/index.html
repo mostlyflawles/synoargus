@@ -17,7 +17,7 @@
 <body>
 <header class="top">
   <div class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"><span>SynoArgus</span></div>
-  <div class="who" id="who" hidden><span class="priopill" id="prioPill" hidden></span><span class="priopill" id="evalPill" hidden></span><button class="watchpill" id="watchPill" hidden></button><button class="modepill" id="modePill" hidden></button><span id="whoName"></span><button class="link" id="logoutBtn">Logga ut</button></div>
+  <div class="who" id="who" hidden><span class="priopill" id="prioPill" hidden></span><span class="priopill" id="evalPill" hidden></span><button class="synpill" id="synPill" hidden></button><button class="watchpill" id="watchPill" hidden></button><button class="modepill" id="modePill" hidden></button><span id="whoName"></span><button class="link" id="logoutBtn">Logga ut</button></div>
   <nav id="nav" hidden>
     <button data-tab="overview" data-label="Översikt" class="active">Översikt</button>
     <button data-tab="events" data-label="Händelser">Händelser</button>
@@ -33,6 +33,7 @@
   <button data-sub="modes" data-label="Lägen">Lägen</button>
   <button data-sub="other" data-label="Övrigt">Övrigt</button>
 </div>
+<div class="savebar" id="saveBar" hidden><span class="small" id="saveBarText">Osparade ändringar</span><button class="btn primary" id="saveTop">Spara</button></div>
 
 <main id="main"><p class="muted center">…</p></main>
 

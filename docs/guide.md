@@ -4,6 +4,7 @@ This guide covers everything after installation. Installing the container is des
 The same guide (shorter, in English and Swedish) is available in SynoArgus under **Guide**.
 
 The menu: **Events · Settings · Status · Guide**. Settings has five tabs: **Cameras · Notifications · Watch · Modes · Other**.
+**Save** appears at the top, below the tabs, as soon as something has been changed, and stays there while you scroll.
 If you leave a tab, camera or the page with unsaved changes, SynoArgus asks first.
 
 <img src="../app/static/guide/en-events.jpg" alt="The Events page" width="720">
@@ -460,7 +461,7 @@ start again automatically, also if something fails. Alarms that arrive meanwhile
 *Skipped* under Events (with *Show also without alarm*).
 
 Each model is compiled once during the evaluation and kept in the cache, so switching to it afterwards is quick.
-Otherwise, the first time a model is loaded on the GPU can take up to a minute – the page says so next to Save.
+Otherwise, the first time a model is loaded on the GPU can take up to a minute – the page says so below the model choice.
 
 **⚠ next to CPU**: the GPU cannot run that model – for example YOLO26 on older Intel graphics (HD 500), where the GPU
 compiler fails after about 35 s. SynoArgus remembers it (`data/gpu_unsupported.json`) and goes straight to the CPU next
@@ -520,6 +521,18 @@ Every import is checked; invalid values are refused with the name of the field.
 ---
 
 ## Troubleshooting
+
+**"Too many attempts, the IP address is blocked" (DSM code 407) / ⚠ Synology login in the header**
+DSM's auto block has blocked the address SynoArgus calls from after failed logins – usually because the password of the
+SynoArgus account was changed in DSM. Remove the address under DSM *Control Panel > Security > Protection > Auto Block >
+Allow/Block List > Block List* (often `172.17.0.1` or similar with Docker's default network) and enter the new password under
+Settings > Other. After a login error (wrong password, disabled account, two-step verification, blocked address) SynoArgus
+stops trying, so DSM does not block it; it tries again when you save the settings, press *Try again now* under Status, or
+after 15 minutes. A network error (the NAS does not answer) gives waits from 10 s up to 5 min. With *Send a notification if
+SynoArgus cannot log in* (on by default) all active notifications get a message when it stops working and when it works again
+(camera `Surveillance Station`, `watch_event` `login_failed` / `login_ok` in webhook payloads).
+Log in to SynoArgus with your own DSM account: if only the service account may log in and its password is changed, you are
+locked out (see below). SynoArgus warns about this under Settings > Other > Login and in the setup.
 
 **Locked out of SynoArgus**
 Remove the `#` in front of `- SYNOARGUS_UNLOCK=1` in `docker-compose.yml` and build the project. All DSM accounts can now log in.

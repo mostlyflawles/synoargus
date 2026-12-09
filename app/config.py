@@ -80,6 +80,7 @@ DEFAULTS = {
         "password": "",
         "verify_tls": False,
         "quality": "balanced",  # high | balanced | low
+        "notify_login": True,   # notis till alla notifieringar när inloggningen slutar/börjar fungera
     },
     "auth": {
         "dsm_login": True,      # logga in med DSM-konto (användarnamn/lösenord)

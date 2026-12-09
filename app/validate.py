@@ -153,6 +153,8 @@ def settings(new, model_names=None):
                 out[k] = _str(s[k], k)
         if "verify_tls" in s:
             out["verify_tls"] = bool(s["verify_tls"])
+        if "notify_login" in s:
+            out["notify_login"] = bool(s["notify_login"])
         if "quality" in s:
             out["quality"] = s["quality"] if s["quality"] in ("high", "balanced", "low") else "balanced"
         new["synology"] = out

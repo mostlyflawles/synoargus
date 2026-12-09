@@ -66,6 +66,10 @@ EN = {
     "Kameran \"{name}\" finns inte i Surveillance Station": "The camera \"{name}\" does not exist in Surveillance Station",
     "Oväntat svar från Synology ({code}, {ctype})": "Unexpected response from Synology ({code}, {ctype})",
     "Kunde inte nå DSM på {url}: {e}": "Could not reach DSM at {url}: {e}",
+    "NAS:en svarar inte": "The NAS does not answer",
+    "SynoArgus kan inte logga in i Surveillance Station: {why}. Larm och bevakning fungerar inte förrän det är löst. Kontrollera användare och lösenord under Inställningar > Övrigt.":
+        "SynoArgus cannot log in to Surveillance Station: {why}. Alarms and watches do not work until this is solved. Check the user and password under Settings > Other.",
+    "SynoArgus är inloggad i Surveillance Station igen.": "SynoArgus is logged in to Surveillance Station again.",
     "{text} (DSM-kod {code})": "{text} (DSM code {code})",
     # logg
     "Okänd kamera (lägg till den under Inställningar > Kameror)": "Unknown camera (add it under Settings > Cameras)",

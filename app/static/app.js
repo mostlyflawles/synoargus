@@ -52,7 +52,14 @@ const EN = {
   'På iPhone och iPad: tryck på Dela i Safari och välj Lägg till på hemskärmen.': 'On iPhone and iPad: tap Share in Safari and choose Add to Home Screen.',
   'Öppna webbläsarens meny och välj Installera app eller Lägg till på startskärmen.': 'Open the browser menu and choose Install app or Add to Home screen.',
   'Kopierat': 'Copied', 'Adressen är markerad – tryck Ctrl+C': 'The address is selected – press Ctrl+C', 'Kopiera': 'Copy',
-  'Sparat': 'Saved', 'Spara': 'Save', 'Ta bort': 'Remove', 'Aktiv': 'Active', 'Namn': 'Name', 'Lösenord': 'Password',
+  'Sparat': 'Saved', 'Spara': 'Save', 'Osparade ändringar': 'Unsaved changes', 'Synology-inloggning': 'Synology login',
+  'Kan inte logga in i Surveillance Station: {e}': 'Cannot log in to Surveillance Station: {e}',
+  'Nytt försök {t} eller när du sparar inställningarna.': 'Next attempt {t} or when you save the settings.',
+  'SynoArgus slutar försöka efter ett inloggningsfel, så att DSM inte spärrar adressen. Larm och bevakning fungerar inte under tiden.': 'SynoArgus stops trying after a login error, so that DSM does not block the address. Alarms and watches do not work meanwhile.',
+  'Försök igen nu': 'Try again now', 'Till inställningarna': 'To the settings', 'Inloggad i Surveillance Station': 'Logged in to Surveillance Station',
+  'Skicka notis om SynoArgus inte kan logga in': 'Send a notification if SynoArgus cannot log in', 'Till alla aktiva notifieringar, och en till när det fungerar igen.': 'To all active notifications, and one more when it works again.',
+  'Bara tjänstekontot {u} får logga in. Byts dess lösenord kommer du inte in i SynoArgus. Lägg till ditt eget DSM-konto.': 'Only the service account {u} may log in. If its password is changed you cannot get into SynoArgus. Add your own DSM account.',
+  'Bara tjänstekontot får då logga in i SynoArgus. Byts dess lösenord kommer du inte in. Ange hellre ditt eget DSM-konto, eller tryck igen för att fortsätta ändå.': 'Then only the service account may log in to SynoArgus. If its password is changed you cannot get in. Enter your own DSM account instead, or press again to continue anyway.', 'Ta bort': 'Remove', 'Aktiv': 'Active', 'Namn': 'Name', 'Lösenord': 'Password',
   'Användarnamn': 'Username', 'Användare': 'User', 'Port': 'Port', 'Metod': 'Method', 'Adress': 'Address', 'Token': 'Token',
   'Ingen': 'None', 'Engångskod': 'One-time code', 'Logga in': 'Log in', 'av': 'off',
   // installation
@@ -232,6 +239,7 @@ async function api(path, opts = {}) {
   const o = { credentials: 'same-origin', ...opts, headers: { 'X-Lang': S.lang, ...(opts.headers || {}) } };
   if (o.body && typeof o.body !== 'string') { o.body = JSON.stringify(o.body); o.headers['Content-Type'] = 'application/json'; }
   const r = await fetch(path, o);
+  if (o.method && o.method !== 'GET') setTimeout(() => { if (typeof refreshSave === 'function') refreshSave(); }, 50);   // sparat: dölj Spara
   let j = null;
   try { j = await r.json(); } catch (e) { /* tomt svar */ }
   if (r.status === 401 && S.state?.logged_in) { S.state.logged_in = false; render(); }
@@ -307,7 +315,7 @@ async function boot() {
   S.lang = ['sv', 'en'].includes(chosen) ? chosen : (S.state.setup_done && S.state.language ? S.state.language : browser);
   document.documentElement.lang = S.lang;
   translateChrome();
-  if (S.state.logged_in) { await loadConfig(); checkUpdateBadge(); }
+  if (S.state.logged_in) { await loadConfig(); checkUpdateBadge(); pollSynology(); }
   setPriority(S.state.priority?.until);
   setEvalPill(S.state.evaluating);
   setWatchPill(S.state.watch);
@@ -317,6 +325,7 @@ async function boot() {
 function translateChrome() {
   $$('#nav button, #subnav button').forEach(b => { b.textContent = t(b.dataset.label); });
   $('#logoutBtn').textContent = t('Logga ut');
+  $('#saveBarText').textContent = t('Osparade ändringar'); $('#saveTop').textContent = t('Spara');
   $('#viewerClose').textContent = t('Stäng');
 }
 
@@ -338,6 +347,37 @@ function confirmLeave() {
   S.dirty = null; return true;
 }
 window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+/* Spara-knappen längst upp: syns bara när något är ändrat och trycker på sidans egen (dolda) Spara-knapp */
+function refreshSave() {
+  const bar = $('#saveBar'); if (!bar) return;
+  const target = S.saveBtn && $(S.saveBtn);
+  const on = !!(S.state?.logged_in && target && isDirty());
+  if (bar.hidden === on) { bar.hidden = !on; placeSubnav(); }
+  $('#saveTop').disabled = !!(target && target.disabled);
+}
+['input', 'change', 'click', 'keyup'].forEach(ev => document.addEventListener(ev, () => setTimeout(refreshSave, 0), true));
+setInterval(refreshSave, 700);
+$('#saveTop').addEventListener('click', () => { const b = S.saveBtn && $(S.saveBtn); if (b && !b.disabled) b.click(); });
+
+/* Inloggningen i Surveillance Station: visas i sidhuvudet när den inte fungerar */
+$('#synPill').addEventListener('click', () => go('status'));
+let synTimer = null;
+function synText(st) {
+  if (!st || st.ok) return '';
+  const when = st.next ? new Date(st.next * 1000).toLocaleTimeString(S.lang === 'en' ? 'en-GB' : 'sv-SE', { hour: '2-digit', minute: '2-digit' }) : '';
+  return t('Kan inte logga in i Surveillance Station: {e}', { e: st.error }) + (when ? ' ' + t('Nytt försök {t} eller när du sparar inställningarna.', { t: when }) : '');
+}
+function setSynPill(st) {
+  const pill = $('#synPill'); if (!pill) return;
+  pill.hidden = !(S.state?.logged_in && st && !st.ok);
+  pill.innerHTML = `<span class="l">⚠ ${esc(t('Synology-inloggning'))}</span><span class="s">⚠</span>`;
+  pill.title = synText(st);
+}
+async function pollSynology() {
+  clearTimeout(synTimer);
+  try { const st = await api('/api/synology/status'); S.syn = st; setSynPill(st); } catch (e) { /* */ }
+  synTimer = setTimeout(pollSynology, 30000);
+}
 function go(tab, sub) {
   if (!confirmLeave()) return;
   S.tab = tab;
@@ -371,12 +411,16 @@ function setEvalPill(on) {
   }, 3000);
 }
 
-function placeSubnav() { const h = $('header.top'); if (h) $('#subnav').style.top = h.offsetHeight + 'px'; }
+function placeSubnav() {
+  const h = $('header.top'); if (!h) return;
+  $('#subnav').style.top = h.offsetHeight + 'px';
+  const sb = $('#saveBar'); if (sb) sb.style.top = (h.offsetHeight + ($('#subnav').hidden ? 0 : $('#subnav').offsetHeight)) + 'px';
+}
 window.addEventListener('resize', placeSubnav);
 
 function render() {
   stopAll();
-  S.dirty = null;
+  S.dirty = null; S.saveBtn = null;
   const st = S.state;
   $('#nav').hidden = !st.logged_in;
   $('#subnav').hidden = !(st.logged_in && st.setup_done && S.tab === 'settings');
@@ -441,6 +485,12 @@ function renderSetup() {
   $('#setupForm').addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target); const btn = e.target.querySelector('button.primary');
+    const lu = String(f.get('login_user') || '').trim().toLowerCase();
+    if ((!lu || lu === String(f.get('user') || '').trim().toLowerCase()) && !e.target.dataset.warned) {
+      e.target.dataset.warned = '1';
+      $('#setupMsg').textContent = t('Bara tjänstekontot får då logga in i SynoArgus. Byts dess lösenord kommer du inte in. Ange hellre ditt eget DSM-konto, eller tryck igen för att fortsätta ändå.');
+      $('#setupMsg').className = 'small err'; return;
+    }
     btn.disabled = true; $('#setupMsg').textContent = t('Ansluter…'); $('#setupMsg').className = 'small muted';
     let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (err) { /* */ }
     try {
@@ -627,7 +677,7 @@ function renderCamEditor(cam) {
     <div id="mList" class="small"></div>
   </div>
   <div class="panel" id="calPanel"><h3>${t('Kalibrering')} <span class="tag">${t('experimentell')}</span></h3><div id="calBody" class="muted small">${t('Hämtar…')}</div></div>
-  <div class="row"><button class="btn primary" id="saveCam">${t('Spara')}</button><button class="btn danger" id="delCam">${t('Ta bort kameran')}</button></div>`;
+  <div class="row"><button class="btn primary save-orig" id="saveCam">${t('Spara')}</button><button class="btn danger" id="delCam">${t('Ta bort kameran')}</button></div>`;
 
   const toggleType = x => { cam.types = cam.types.includes(x) ? cam.types.filter(y => y !== x) : [...cam.types, x]; };
   const drawOther = () => { $('#cOtherList').innerHTML = cam.types.filter(x => !common.includes(x)).map(x => `<button class="chip on" data-t="${x}">${esc(tname(x))} ✕</button>`).join(' '); };
@@ -878,7 +928,7 @@ function renderCamEditor(cam) {
   };
 
   let snap = JSON.stringify(collect());
-  S.dirty = () => !!$('#saveCam') && JSON.stringify(collect()) !== snap;
+  S.dirty = () => !!$('#saveCam') && JSON.stringify(collect()) !== snap; S.saveBtn = '#saveCam';
   $('#saveCam').onclick = async () => {
     try { const body = collect(); await api('/api/cameras/' + enc, { method: 'PUT', body }); snap = JSON.stringify(body); await loadConfig(); toast(t('Sparat')); }
     catch (e) { toast(e.message, true); }
@@ -1018,7 +1068,7 @@ function renderNotifiers() {
   NOTI = JSON.parse(JSON.stringify(S.cfg.notifiers || []));
   const snap = JSON.stringify(NOTI);
   drawNotifiers();
-  S.dirty = () => !!$('#saveN') && JSON.stringify(NOTI) !== snap;
+  S.dirty = () => !!$('#saveN') && JSON.stringify(NOTI) !== snap; S.saveBtn = '#saveN';
 }
 
 function drawNotifiers() {
@@ -1052,7 +1102,7 @@ function drawNotifiers() {
     </div>
     <div class="row" style="margin-top:12px"><button class="btn" data-act="test">${t('Skicka test')}</button><button class="btn danger" data-act="del">${t('Ta bort')}</button></div>
   </div>`).join('')}
-  <div class="row"><button class="btn primary" id="saveN">${t('Spara')}</button><span class="muted small">${t('Spara innan du testar en ny notifiering.')}</span></div>`;
+  <div class="row"><button class="btn primary save-orig" id="saveN">${t('Spara')}</button><span class="muted small">${t('Spara innan du testar en ny notifiering.')}</span></div>`;
 
   $('#addN').onclick = () => {
     const k = $('#newKind').value;
@@ -1214,11 +1264,13 @@ function renderSettings() {
     <label class="f">${t('Lösenord')}<input name="syn.password" type="password" value="${esc(c.synology.password)}" autocomplete="new-password"></label>
     <label class="f">${t('Bildkvalitet')}<select name="syn.quality">${[['high', t('Hög')], ['balanced', t('Balanserad')], ['low', t('Låg bandbredd')]].map(([v, l]) => `<option value="${v}" ${c.synology.quality === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">${t('Motsvarar strömprofilerna i Surveillance Station.')}</span></label>
     <label class="check"><input type="checkbox" name="syn.verify_tls" ${c.synology.verify_tls ? 'checked' : ''}> ${t('Kontrollera HTTPS-certifikat')}</label>
+    <label class="check"><input type="checkbox" name="syn.notify_login" ${c.synology.notify_login !== false ? 'checked' : ''}> ${t('Skicka notis om SynoArgus inte kan logga in')}<span class="hint">${t('Till alla aktiva notifieringar, och en till när det fungerar igen.')}</span></label>
   </div></div>
 
   <div class="panel"><h3>${t('AI')}</h3><div class="grid">
     <label class="f">${t('Modell')}<select name="det.model">${models.map(m => `<option value="${esc(m.name)}" ${c.detector.model === m.name ? 'selected' : ''}>${esc(m.name)} – ${modelHint(m.name)} (${m.source === 'user' ? t('egen') : t('inbyggd')})</option>`).join('')}</select><span class="hint">${t('Jämför modellerna med Utvärdera modeller nedan – under 1 s per bild är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se README.')}</span></label>
     <label class="f">${t('Beräkning')}<select name="det.device">${[['AUTO', t('Automatiskt (grafikkrets om den finns)')], ['GPU', t('Grafikkrets')], ['CPU', t('Processor')]].map(([v, l]) => `<option value="${v}" ${c.detector.device === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <p class="muted small" id="modelHint" hidden style="grid-column:1/-1;margin:0">⏳ ${t('Laddar modell… (första gången kan ta upp till en minut)')}</p>
   </div>
   <div class="evalbox">
     <h4>${t('Utvärdera modeller')}</h4>
@@ -1261,6 +1313,7 @@ function renderSettings() {
   <div class="panel"><h3>${t('Inloggning')}</h3><div class="grid">
     <label class="check"><input type="checkbox" name="auth.dsm_login" ${c.auth.dsm_login ? 'checked' : ''}> ${t('Logga in med DSM-konto')}</label>
     <label class="f">${t('Tillåtna DSM-konton (kommaseparerat, tomt = alla)')}<input name="auth.allowed_users" value="${esc((c.auth.allowed_users || []).join(', '))}"></label>
+    ${(() => { const au = (c.auth.allowed_users || []).map(u => u.toLowerCase()); return au.length && au.every(u => u === (c.synology.user || '').toLowerCase()) ? `<p class="small err" style="grid-column:1/-1;margin:0">⚠ ${t('Bara tjänstekontot {u} får logga in. Byts dess lösenord kommer du inte in i SynoArgus. Lägg till ditt eget DSM-konto.', { u: esc(c.synology.user) })}</p>` : ''; })()}
   </div>
   <h3 style="margin-top:16px">Synology SSO</h3>
   <p class="muted small" style="margin-top:0">${t('Installera SSO Server i DSM, aktivera OIDC och lägg till SynoArgus som app med omdirigerings-URI nedan.')}</p>
@@ -1271,8 +1324,7 @@ function renderSettings() {
     <label class="f">${t('Klienthemlighet (Application Secret)')}<input name="sso.client_secret" type="password" value="${esc(sso.client_secret)}" autocomplete="new-password"></label>
     <label class="f">${t('Omdirigerings-URI')}<input name="sso.redirect_url" value="${esc(sso.redirect_url || (S.triggerBase + '/auth/sso/callback'))}"></label>
   </div></div>
-  <div class="row" style="margin-bottom:14px"><button class="btn primary">${t('Spara')}</button>
-    <span class="muted small" id="modelHint" hidden>⏳ ${t('Laddar modell… (första gången kan ta upp till en minut)')}</span></div>
+  <div class="row"><button class="btn primary save-orig" id="setSave">${t('Spara')}</button></div>
   </form>
 
   <div class="panel"><h3>${t('Styr kameror (webhook)')}</h3>
@@ -1306,7 +1358,7 @@ function renderSettings() {
   form.elements['det.device'].addEventListener('change', showModelHint);
   drawEvaluate();
   let snap = ser();
-  S.dirty = () => !!$('#setForm') && ser() !== snap;
+  S.dirty = () => !!$('#setForm') && ser() !== snap; S.saveBtn = '#setSave';
   const ctlUrl = () => {
     const u = `${S.triggerBase}/api/control?token=${encodeURIComponent(c.trigger_token)}&camera=${encodeURIComponent($('#ctlCam').value)}&action=${$('#ctlAct').value}`;
     $('#ctlUrlBox').innerHTML = copyRow('ctlUrl', u);
@@ -1345,7 +1397,7 @@ function renderSettings() {
     const newLang = val('language');
     const body = {
       language: newLang, timezone: val('timezone').trim() || 'UTC',
-      synology: { url: val('syn.url').trim(), user: val('syn.user').trim(), password: val('syn.password'), quality: val('syn.quality'), verify_tls: chk('syn.verify_tls') },
+      synology: { url: val('syn.url').trim(), user: val('syn.user').trim(), password: val('syn.password'), quality: val('syn.quality'), verify_tls: chk('syn.verify_tls'), notify_login: chk('syn.notify_login') },
       detector: { model: val('det.model'), device: val('det.device') },
       defaults: Object.fromEntries(['threshold', 'min_width', 'min_height', 'cooldown_s', 'delay_s', 'max_snapshots', 'snapshot_interval_ms'].map(k => [k, Number(val('def.' + k))])),
       storage: { days_to_keep: Number(val('sto.days_to_keep')), max_mb: Number(val('sto.max_mb') || 0), save_empty: chk('sto.save_empty') },
@@ -1482,7 +1534,7 @@ function drawModesPanel() {
   const opts = (sel, empty, special) => (empty ? `<option value="">${t('(ändra inte)')}</option>` : '') + M.map(m => `<option value="${esc(m.id)}" ${sel === m.id ? 'selected' : ''}>${esc(nm(m))}</option>`).join('')
     + (special ? [['@homemode', t('↩ Följ Home Mode')], ['@previous', t('↩ Föregående läge')]].map(([v, l]) => `<option value="${v}" ${sel === v ? 'selected' : ''}>${l}</option>`).join('') : '');
   const snap = JSON.stringify([M, A]);
-  S.dirty = () => !!$('#mSave') && JSON.stringify([M, A]) !== snap;
+  S.dirty = () => !!$('#mSave') && JSON.stringify([M, A]) !== snap; S.saveBtn = '#mSave';
   const draw = () => {
     box.innerHTML = `
     <p class="muted small" style="margin-top:0">${t('Läget avgör vilka kameror som larmar och vilka notifieringar som skickas (väljs under Kameror och Notifiering). Det senaste som ändrar läget gäller: manuellt, webhook, schema eller Home Mode.')}</p>
@@ -1507,7 +1559,7 @@ function drawModesPanel() {
     <h3 style="margin-top:18px">${t('Byt läge via webhook')}</h3>
     <div class="grid"><label class="f">${t('Läge')}<select id="mwSel">${opts('')}<option value="status">status</option></select></label></div>
     <div id="mwUrl" style="margin-top:8px"></div>
-    <div class="row" style="margin-top:14px"><button type="button" class="btn primary" id="mSave">${t('Spara lägen')}</button></div>`;
+    <div class="row" style="margin-top:14px"><button type="button" class="btn primary save-orig" id="mSave">${t('Spara lägen')}</button></div>`;
     const mw = () => { $('#mwUrl').innerHTML = copyRow('mwCode', `${S.triggerBase}/api/mode?token=${encodeURIComponent(c.trigger_token)}&mode=${encodeURIComponent($('#mwSel').value)}`); };
     $('#mwSel').onchange = mw; mw();
   };
@@ -1608,7 +1660,11 @@ async function renderStatus() {
     const mi = s.mode || {};
     const srcName = { manual: t('manuellt'), webhook: 'webhook', schedule: t('schema'), schedule_return: t('schema'), homemode: 'Home Mode', default: '–' }[mi.source] || mi.source || '–';
     setPriority(s.priority?.until);
+    S.syn = s.synology; setSynPill(s.synology);
     $('#stOut').innerHTML = `
+      ${s.synology && !s.synology.ok ? `<div class="panel warnbox"><h3>⚠ Surveillance Station</h3><p>${esc(synText(s.synology))}</p>
+        <p class="small muted">${t('SynoArgus slutar försöka efter ett inloggningsfel, så att DSM inte spärrar adressen. Larm och bevakning fungerar inte under tiden.')}</p>
+        <div class="row"><button class="btn primary" id="synRetry">${t('Försök igen nu')}</button><button class="btn" id="synSettings">${t('Till inställningarna')}</button></div></div>` : ''}
       <div class="panel"><h3>${t('Läge')}</h3>
         <div class="chips modebtns">${modeList().map(m => `<button class="chip ${m.id === mi.current ? 'on' : ''}" data-setmode="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
         <p class="small muted" style="margin:8px 0 0">${t('Senast ändrat: {d} ({s})', { d: mi.since ? fmtTime(mi.since) : '–', s: esc(srcName) })}${mi.follow_homemode ? ' · Home Mode: ' + (mi.homemode === true ? t('på') : mi.homemode === false ? t('av') : t('okänt') + (mi.homemode_error ? ' (' + esc(mi.homemode_error) + ')' : '')) : ''}</p>
@@ -1627,6 +1683,12 @@ async function renderStatus() {
       <div class="panel"><h3>${t('Logg')}</h3>${s.recent.length ? `<table>${s.recent.map(r => `<tr><td class="muted small">${fmtTime(r.ts)}</td><td>${esc(r.camera)}</td><td>${esc(r.text)}</td></tr>`).join('')}</table>` : `<p class="muted">${t('Inget har hänt sedan start.')}</p>`}</div>
       <p class="muted small center">${t('{app} {v} (bygge {b}, {d})', { app: esc(S.state.app), v: esc(S.state.version), b: S.state.build, d: esc(S.state.build_date) })}</p>`;
     $$('[data-setmode]').forEach(b => b.onclick = async () => { if (await setMode(b.dataset.setmode)) renderStatus(); });
+    if ($('#synRetry')) $('#synRetry').onclick = async () => {
+      $('#synRetry').disabled = true;
+      try { const st = await api('/api/synology/retry', { method: 'POST' }); setSynPill(st); toast(st.ok ? t('Inloggad i Surveillance Station') : synText(st), !st.ok); } catch (e) { toast(e.message, true); }
+      renderStatus();
+    };
+    if ($('#synSettings')) $('#synSettings').onclick = () => go('settings', 'other');
     $('#updBtn').onclick = async () => {
       $('#updBtn').disabled = true;
       try { S.update = await api('/api/update?force=1'); $('#updOut').innerHTML = updateHtml(S.update); $('#nav button[data-tab=status]').classList.toggle('badge', !!S.update.newer); }

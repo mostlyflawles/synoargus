@@ -103,6 +103,8 @@ def camera(body, labels):
             raise Invalid("zones")
         out["zones"] = [{**box(z, "zones"), "mode": "intersect" if z.get("mode") == "intersect" else "contains"}
                         for z in zones]
+    if "area" in body:
+        out["area"] = box(body["area"], "area") if body["area"] else None
     if isinstance(body.get("action_rule"), dict):
         ar = body["action_rule"]
         out["action_rule"] = {"name": _str(ar.get("name"), "action_rule", 200),
@@ -156,7 +158,7 @@ def settings(new, model_names=None):
         if "notify_login" in s:
             out["notify_login"] = bool(s["notify_login"])
         if "quality" in s:
-            out["quality"] = s["quality"] if s["quality"] in ("high", "balanced", "low") else "balanced"
+            out["quality"] = s["quality"] if s["quality"] in ("high", "balanced", "low") else "high"
         new["synology"] = out
     if "detector" in new:
         d = new["detector"]

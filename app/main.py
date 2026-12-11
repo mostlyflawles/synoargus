@@ -438,7 +438,7 @@ async def setup(request: Request, body: dict = Body(...)):
     if not url.startswith(("http://", "https://")):
         raise err(400, "Adressen måste börja med http:// eller https://")
     s = {"url": url, "user": (syn.get("user") or "").strip(), "password": syn.get("password") or "",
-         "verify_tls": bool(syn.get("verify_tls")), "quality": syn.get("quality") or "balanced"}
+         "verify_tls": bool(syn.get("verify_tls")), "quality": syn.get("quality") or "high"}
     if too_many("ip:" + client_ip(request)):
         raise err(429, "För många försök, vänta 5 minuter")
     before = config.get("synology")
@@ -777,7 +777,7 @@ async def camera_live(name: str, request: Request, ai: int = 0):
         if ai:
             await asyncio.to_thread(engine.ensure_model)
             dets, _ = await asyncio.to_thread(engine.analyse, cam, img)
-            jpeg = await asyncio.to_thread(draw, img, dets, cam.get("zones"), True)
+            jpeg = await asyncio.to_thread(draw, img, dets, cam.get("zones"), True, cam.get("area"))
         else:
             jpeg = await asyncio.to_thread(_jpeg, img, 80)
     except Exception as e:
@@ -791,7 +791,7 @@ async def camera_test(name: str, request: Request, body: dict = Body(default={})
     require(request)
     cam = deepcopy(cam_or_404(name))
     try:
-        cam.update({k: v for k, v in validate.camera(body or {}, COCO_TYPES).items() if k in cam})
+        cam.update({k: v for k, v in validate.camera(body or {}, COCO_TYPES).items() if k in cam or k == "area"})
     except validate.Invalid as e:
         raise invalid(e)
     try:
@@ -800,7 +800,7 @@ async def camera_test(name: str, request: Request, body: dict = Body(default={})
         t = time.time()
         dets, valid = await asyncio.to_thread(engine.analyse, cam, img)
         ms = round((time.time() - t) * 1000)
-        jpeg = await asyncio.to_thread(draw, img, dets, cam.get("zones"), True)
+        jpeg = await asyncio.to_thread(draw, img, dets, cam.get("zones"), True, cam.get("area"))
     except Exception as e:
         raise HTTPException(502, safe_error(e))
     return {"ms": ms, "width": img.size[0], "height": img.size[1], "detections": dets,

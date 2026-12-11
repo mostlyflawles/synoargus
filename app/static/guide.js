@@ -23,7 +23,8 @@ window.GUIDE = {
   <li><b>Minsta bredd/höjd</b> – ignorera små träffar långt bort (i pixlar i bilden).</li>
   <li><b>Tyst efter larm</b> – inga nya larm under X sekunder efter ett larm.</li>
   <li><b>Minsta tid mellan analyser</b> – begränsar belastningen om Surveillance Station reagerar hela tiden.</li>
-  <li><b>Antal bilder vid rörelse</b> – syns inget på första bilden tas en till (upp till antalet).</li>
+  <li><b>Antal bilder vid rörelse</b> – syns inget på första bilden tas en till (upp till antalet). Under Status &gt; Logg står t.ex. <i>Inget av intresse (2 bilder, AI 230 ms, totalt 1650 ms)</i>: AI-tiden är per bild, totalt räknas också bildhämtningen och pausen mellan bilderna. Ett larm avbryter direkt och går därför fortare.</li>
+  <li><b>Analysområde</b> – välj <i>Rita analysområde</i> och dra en ruta. AI:n tittar då bara där, men i full upplösning. Annars krymps hela bilden till modellens storlek (t.ex. 640 px) och en person långt bort blir bara några pixlar. Ta med hela området där någon kan dyka upp. Fungerar bäst med <i>Bildkvalitet Hög</i> under Övrigt, som är huvudströmmen.</li>
   <li><b>Uteslutningszoner</b> – tryck <i>Hämta bild</i> och dra rutor, t.ex. över grannens uppfart. <i>Helt inom</i> ignorerar föremål som ligger helt i zonen, <i>Berör</i> allt som rör vid den.</li>
 </ul>
 <h4>Testa och livebild</h4>
@@ -230,7 +231,8 @@ window.GUIDE = {
   <li><b>Minimum width/height</b> – ignore small detections far away (pixels in the image).</li>
   <li><b>Quiet after alarm</b> – no new alarms for X seconds after an alarm.</li>
   <li><b>Minimum time between analyses</b> – limits load if Surveillance Station reacts all the time.</li>
-  <li><b>Snapshots per motion event</b> – if the first image shows nothing, another one is taken (up to the number).</li>
+  <li><b>Snapshots per motion event</b> – if the first image shows nothing, another one is taken (up to the number). Status &gt; Log shows e.g. <i>Nothing of interest (2 images, AI 230 ms, total 1650 ms)</i>: the AI time is per image, the total also counts fetching the images and the pause between them. An alarm stops at once and is therefore quicker.</li>
+  <li><b>Analysis area</b> – choose <i>Draw analysis area</i> and drag a box. The AI then only looks there, but at full resolution. Otherwise the whole image is shrunk to the model size (e.g. 640 px) and a person far away is only a few pixels. Include the whole area where someone may appear. Works best with <i>Image quality High</i> under Other, which is the main stream.</li>
   <li><b>Exclusion zones</b> – press <i>Get image</i> and drag boxes, e.g. over the neighbour's driveway. <i>Fully inside</i> ignores objects entirely inside the zone, <i>Touches</i> anything touching it.</li>
 </ul>
 <h4>Test and live view</h4>

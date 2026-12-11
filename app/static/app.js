@@ -78,7 +78,12 @@ const EN = {
   // händelser
   'Alla kameror': 'All cameras', 'Visa även utan larm': 'Also show without alarm', 'Visa fler': 'Show more',
   'Inga händelser ännu. När Surveillance Station larmar och AI:n hittar något hamnar det här.': 'No events yet. When Surveillance Station triggers and the AI finds something, it shows up here.',
-  'Inget av intresse': 'Nothing of interest', 'Stäng': 'Close',
+  'Inget av intresse': 'Nothing of interest',
+  'Zoner och analysområde': 'Zones and analysis area', 'Rita zon': 'Draw zone', 'Rita analysområde': 'Draw analysis area', 'Analysområde': 'Analysis area', 'av bilden': 'of the image',
+  'Inget analysområde – AI:n tittar på hela bilden.': 'No analysis area – the AI looks at the whole image.',
+  'Analysområde (valfritt): AI:n tittar bara inom den blå rutan, men i full upplösning. Då syns små personer långt bort mycket bättre, eftersom hela bilden annars krymps till modellens storlek (t.ex. 640 px). Fungerar bäst med Bildkvalitet Hög.': 'Analysis area (optional): the AI only looks inside the blue box, but at full resolution. Small people far away are then found much better, because the whole image is otherwise shrunk to the model size (e.g. 640 px). Works best with image quality High.',
+  'Kör AI:n med inställningarna ovan (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.': 'Runs the AI with the settings above (including unsaved) without sending alarms. Green boxes are zones, dashed blue the analysis area, red accepted detections, grey the rest.',
+  'Motsvarar strömprofilerna i Surveillance Station. Hög (huvudströmmen) ger AI:n flest pixlar och rekommenderas; Balanserad och Låg kan vara kamerans mindre extraström, där personer långt bort blir för små.': 'Matches the stream profiles in Surveillance Station. High (the main stream) gives the AI the most pixels and is recommended; Balanced and Low may be the camera\'s smaller substream, where people far away become too small.', 'Stäng': 'Close',
   // kameror
   'Hämta från Surveillance Station': 'Fetch from Surveillance Station', 'Inga kameror. Hämta dem från Surveillance Station.': 'No cameras. Fetch them from Surveillance Station.',
   '{n} kameror lades till': '{n} cameras added', 'Inga nya kameror': 'No new cameras',
@@ -643,15 +648,17 @@ function renderCamEditor(cam) {
     </div></details>
   </div>
   <div class="panel">
-    <div class="row" style="justify-content:space-between"><h3>${t('Uteslutningszoner')}</h3><button class="btn" id="loadSnap">${t('Hämta bild')}</button></div>
+    <div class="row" style="justify-content:space-between"><h3>${t('Zoner och analysområde')}</h3><button class="btn" id="loadSnap">${t('Hämta bild')}</button></div>
     <p class="muted small" style="margin-top:0">${t('Dra en ruta i bilden. Träffar i en zon larmar inte. "Helt inom" ignorerar bara föremål som ligger helt i zonen, "Berör" ignorerar allt som rör vid den.')}</p>
+    <p class="muted small" style="margin-top:0">${t('Analysområde (valfritt): AI:n tittar bara inom den blå rutan, men i full upplösning. Då syns små personer långt bort mycket bättre, eftersom hela bilden annars krymps till modellens storlek (t.ex. 640 px). Fungerar bäst med Bildkvalitet Hög.')}</p>
+    <div class="chips" id="drawMode" style="margin-bottom:8px"><button type="button" data-dm="zone" class="chip on">${t('Rita zon')}</button><button type="button" data-dm="area" class="chip">${t('Rita analysområde')}</button></div>
     <div class="zonebox" id="zoneBox" hidden><img id="snapImg" alt=""><canvas id="zoneCanvas"></canvas></div>
     <div class="zones-list" id="zonesList"></div>
   </div>
   <div class="panel">
     <div class="row" style="justify-content:space-between"><h3>${t('Testa')}</h3>
       <div class="row"><button class="btn" id="testCam">${t('Ta bild och analysera')}</button><button class="btn" id="liveBtn">▶ ${t('Live')}</button></div></div>
-    <p class="muted small" style="margin-top:0">${t('Kör AI:n med inställningarna ovan (även osparade) utan att skicka larm. Gröna rutor är zoner, röda godkända träffar, grå övriga.')}</p>
+    <p class="muted small" style="margin-top:0">${t('Kör AI:n med inställningarna ovan (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.')}</p>
     <div id="liveBox" class="livebox" hidden>
       <img id="liveImg" alt="">
       <div class="livebar">
@@ -695,7 +702,7 @@ function renderCamEditor(cam) {
       threshold: num($('#cThr').value),
       min_width: num($('#cMinW').value), min_height: num($('#cMinH').value),
       cooldown_s: num($('#cCool').value), delay_s: num($('#cDelay').value),
-      max_snapshots: num($('#cMax').value), wait_ms: num($('#cWait').value) || 0, zones: cam.zones, modes: cam.modes,
+      max_snapshots: num($('#cMax').value), wait_ms: num($('#cWait').value) || 0, zones: cam.zones, area: cam.area || null, modes: cam.modes,
       stream_url: $('#cStream').value.trim(),
     };
   };
@@ -708,32 +715,48 @@ function renderCamEditor(cam) {
     canvas.width = img.clientWidth; canvas.height = img.clientHeight;
     const g = canvas.getContext('2d'); g.clearRect(0, 0, canvas.width, canvas.height);
     const W = canvas.width, H = canvas.height;
-    [...cam.zones, ...(temp ? [temp] : [])].forEach((z, i) => {
+    const area = temp && temp.area ? temp : cam.area;
+    if (area) {             // analysområdet: blå streckad ruta
+      const x = Math.min(area.x1, area.x2) * W, y = Math.min(area.y1, area.y2) * H, w = Math.abs(area.x2 - area.x1) * W, h = Math.abs(area.y2 - area.y1) * H;
+      g.save(); g.setLineDash([8, 5]); g.strokeStyle = '#50a0ff'; g.lineWidth = 2; g.strokeRect(x, y, w, h); g.restore();
+      g.fillStyle = '#50a0ff'; g.font = 'bold 14px system-ui'; g.fillText('AI', x + 5, y + 16);
+    }
+    [...cam.zones, ...(temp && !temp.area ? [temp] : [])].forEach((z, i) => {
       const x = Math.min(z.x1, z.x2) * W, y = Math.min(z.y1, z.y2) * H, w = Math.abs(z.x2 - z.x1) * W, h = Math.abs(z.y2 - z.y1) * H;
       g.fillStyle = 'rgba(80,200,120,.22)'; g.fillRect(x, y, w, h);
       g.strokeStyle = '#50c878'; g.lineWidth = 2; g.strokeRect(x, y, w, h);
       if (z !== temp) { g.fillStyle = '#50c878'; g.font = 'bold 14px system-ui'; g.fillText(String(i + 1), x + 5, y + 16); }
     });
   };
+  let dm = 'zone';
+  $('#drawMode').onclick = e => { const b = e.target.closest('[data-dm]'); if (!b) return; dm = b.dataset.dm; $$('#drawMode [data-dm]').forEach(x => x.classList.toggle('on', x === b)); };
   const listZones = () => {
     $('#zonesList').innerHTML = cam.zones.map((z, i) => `
       <div class="row small"><b>${t('Zon {n}', { n: i + 1 })}</b>
         <select data-i="${i}" class="zMode" style="width:auto"><option value="contains" ${z.mode !== 'intersect' ? 'selected' : ''}>${t('Helt inom')}</option><option value="intersect" ${z.mode === 'intersect' ? 'selected' : ''}>${t('Berör')}</option></select>
         <button class="link" data-del="${i}">${t('Ta bort')}</button></div>`).join('') || `<span class="muted small">${t('Inga zoner.')}</span>`;
+    $('#zonesList').insertAdjacentHTML('beforeend', cam.area ? `<div class="row small"><b style="color:#50a0ff">${t('Analysområde')}</b>
+        <span class="muted">${Math.round((cam.area.x2 - cam.area.x1) * 100)} × ${Math.round((cam.area.y2 - cam.area.y1) * 100)} % ${t('av bilden')}</span>
+        <button class="link" data-delarea="1">${t('Ta bort')}</button></div>` : `<div class="muted small">${t('Inget analysområde – AI:n tittar på hela bilden.')}</div>`);
     drawZones();
   };
-  $('#zonesList').onclick = e => { if (e.target.dataset.del) { cam.zones.splice(Number(e.target.dataset.del), 1); listZones(); } };
+  $('#zonesList').onclick = e => {
+    if (e.target.dataset.del) { cam.zones.splice(Number(e.target.dataset.del), 1); listZones(); }
+    if (e.target.dataset.delarea) { cam.area = null; listZones(); }
+  };
   $('#zonesList').onchange = e => { if (e.target.classList.contains('zMode')) cam.zones[Number(e.target.dataset.i)].mode = e.target.value; };
   listZones();
   let start = null;
   const pos = e => { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
   canvas.addEventListener('pointerdown', e => { start = pos(e); canvas.setPointerCapture(e.pointerId); });
-  canvas.addEventListener('pointermove', e => { if (!start) return; const p = pos(e); drawZones({ x1: start.x, y1: start.y, x2: p.x, y2: p.y }); });
+  canvas.addEventListener('pointermove', e => { if (!start) return; const p = pos(e); drawZones({ x1: start.x, y1: start.y, x2: p.x, y2: p.y, area: dm === 'area' }); });
   canvas.addEventListener('pointerup', e => {
     if (!start) return; const p = pos(e);
     const z = { x1: +Math.min(start.x, p.x).toFixed(4), y1: +Math.min(start.y, p.y).toFixed(4), x2: +Math.max(start.x, p.x).toFixed(4), y2: +Math.max(start.y, p.y).toFixed(4), mode: 'contains' };
     start = null;
-    if (z.x2 - z.x1 > 0.01 && z.y2 - z.y1 > 0.01) cam.zones.push(z);
+    if (z.x2 - z.x1 > 0.01 && z.y2 - z.y1 > 0.01) {
+      if (dm === 'area') { delete z.mode; cam.area = z; } else cam.zones.push(z);
+    }
     listZones();
   });
   window.onresize = () => drawZones();
@@ -1262,7 +1285,7 @@ function renderSettings() {
     <label class="f">${t('NAS-adress')}<input name="syn.url" value="${esc(c.synology.url)}"></label>
     <label class="f">${t('Användare')}<input name="syn.user" value="${esc(c.synology.user)}" autocomplete="off"></label>
     <label class="f">${t('Lösenord')}<input name="syn.password" type="password" value="${esc(c.synology.password)}" autocomplete="new-password"></label>
-    <label class="f">${t('Bildkvalitet')}<select name="syn.quality">${[['high', t('Hög')], ['balanced', t('Balanserad')], ['low', t('Låg bandbredd')]].map(([v, l]) => `<option value="${v}" ${c.synology.quality === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">${t('Motsvarar strömprofilerna i Surveillance Station.')}</span></label>
+    <label class="f">${t('Bildkvalitet')}<select name="syn.quality">${[['high', t('Hög')], ['balanced', t('Balanserad')], ['low', t('Låg bandbredd')]].map(([v, l]) => `<option value="${v}" ${c.synology.quality === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">${t('Motsvarar strömprofilerna i Surveillance Station. Hög (huvudströmmen) ger AI:n flest pixlar och rekommenderas; Balanserad och Låg kan vara kamerans mindre extraström, där personer långt bort blir för små.')}</span></label>
     <label class="check"><input type="checkbox" name="syn.verify_tls" ${c.synology.verify_tls ? 'checked' : ''}> ${t('Kontrollera HTTPS-certifikat')}</label>
     <label class="check"><input type="checkbox" name="syn.notify_login" ${c.synology.notify_login !== false ? 'checked' : ''}> ${t('Skicka notis om SynoArgus inte kan logga in')}<span class="hint">${t('Till alla aktiva notifieringar, och en till när det fungerar igen.')}</span></label>
   </div></div>

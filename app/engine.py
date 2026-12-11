@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import notifiers, storage
 from .config import type_count, type_name
-from .filters import draw, evaluate
+from .filters import detect, draw, evaluate
 from .i18n import lang, tr
 
 log = logging.getLogger("synoargus.engine")
@@ -70,7 +70,7 @@ class Engine:
 
     def analyse(self, cam, img):
         cfg = self.cfg
-        dets = self.detector.detect(img)
+        dets = detect(self.detector, img, cam.get("area"))
         w, h = img.size
         return evaluate(
             dets, cam.get("types") or [],
@@ -159,9 +159,13 @@ class Engine:
                     await asyncio.sleep(0.5)
             t0 = time.time()
             img = all_dets = valid = None
+            ai_ms, n = [], 0
             for i in range(tries):
                 img = queued[i] if i < len(queued) else await self.grab(cam)
                 all_dets, valid = await asyncio.to_thread(self.analyse, cam, img)
+                n += 1
+                if self.detector.last_ms is not None:
+                    ai_ms.append(self.detector.last_ms)
                 if valid:
                     break
                 if i < tries - 1 and not queued:
@@ -175,13 +179,13 @@ class Engine:
                 if self.cfg.get("storage", "save_empty"):
                     jpeg = await asyncio.to_thread(draw, img, all_dets, None, True)
                     storage.save_event(name, False, [], all_dets, jpeg, ms)
-                self._note(name, tr("Inget av intresse ({ms} ms)", ms=ms))
+                self._note(name, self._timing(tr("Inget av intresse"), n, ai_ms, ms))
                 return
             types = sorted({d["label"] for d in valid})
             jpeg = await asyncio.to_thread(draw, img, all_dets)
             event_id, rel = storage.save_event(name, True, types, all_dets, jpeg, ms)
             st.last_alarm = time.time()
-            self._note(name, tr("Larm: {types}", types=", ".join(type_name(t, lang()) for t in types)))
+            self._note(name, self._timing(tr("Larm: {types}", types=", ".join(type_name(t, lang()) for t in types)), n, ai_ms, ms))
             await self.notify(name, types, all_dets, jpeg, event_id, rel)
         except Exception as e:
             log.exception("Fel vid analys av %s", name)
@@ -191,6 +195,14 @@ class Engine:
         finally:
             st.busy = False
             st.last_end = time.time()
+
+    @staticmethod
+    def _timing(text, n, ai_ms, ms):
+        """T.ex. "Inget av intresse (2 bilder, AI 230 ms, totalt 1650 ms)": var tiden gick."""
+        imgs = tr("1 bild") if n == 1 else tr("{n} bilder", n=n)
+        ai = round(sum(ai_ms) / len(ai_ms)) if ai_ms else None
+        parts = [imgs] + ([tr("AI {ms} ms", ms=ai)] if ai is not None else []) + [tr("totalt {ms} ms", ms=ms)]
+        return f"{text} ({', '.join(parts)})"
 
     def build_event(self, name, types, dets, event_id=None, rel=None):
         lg = lang()

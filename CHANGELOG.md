@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5 (build 23) – 2026-12-11
+- **Analysis area per camera:** under Cameras, *Draw analysis area* marks a box where the AI looks – at full resolution. Before, the whole image was always shrunk to the model size (640 px for YOLOX), so a person far away became only a few pixels. Exclusion zones and minimum size work as before. The area is shown dashed blue in *Take snapshot and analyse*, the live view and *Evaluate models*, which also use it.
+- **Image quality High is the default** for new installs: snapshots from the camera's main stream give the AI the most pixels. The setting has a hint about it. Existing settings are not changed.
+- **Clearer log:** e.g. *Nothing of interest (2 images, AI 230 ms, total 1650 ms)* instead of *(1650 ms)*, so it is clear that the total includes fetching the snapshots and the pause between them. Alarms show the same.
+
 ## 1.1.4 (build 22) – 2026-12-09
 - **Save at the top:** the Save button sits at the top, below the tabs, and appears only when something has been changed (cameras, notifications, watch, modes, other). It stays in place while scrolling. The model loading note is now shown below the model choice.
 - **No more blocked address after a password change:** before, SynoArgus tried to log in again for every call to Surveillance Station (a running watch makes several per second), so a changed password got the address blocked by DSM's auto block within seconds (DSM code 407).

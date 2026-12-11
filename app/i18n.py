@@ -74,6 +74,11 @@ EN = {
     # logg
     "Okänd kamera (lägg till den under Inställningar > Kameror)": "Unknown camera (add it under Settings > Cameras)",
     "Inget av intresse ({ms} ms)": "Nothing of interest ({ms} ms)",
+    "Inget av intresse": "Nothing of interest",
+    "1 bild": "1 image",
+    "{n} bilder": "{n} images",
+    "AI {ms} ms": "AI {ms} ms",
+    "totalt {ms} ms": "total {ms} ms",
     "Larm: {types}": "Alarm: {types}",
     "Fel: {e}": "Error: {e}",
     "Testkamera": "Test camera",

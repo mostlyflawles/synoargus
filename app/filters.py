@@ -57,13 +57,43 @@ def _font(size):
     return _FONTS[size]
 
 
-def draw(img, dets, zones=None, draw_all=False):
-    """Ritar rutor runt giltiga träffar (och ev. övriga + zoner). Returnerar JPEG-bytes."""
+def area_box(area, w, h):
+    """Analysområdet i pixlar (x1, y1, x2, y2), eller None om inget område är valt (eller det är nästan hela bilden)."""
+    if not area:
+        return None
+    x1, x2 = sorted((area["x1"], area["x2"]))
+    y1, y2 = sorted((area["y1"], area["y2"]))
+    box = (max(0, int(x1 * w)), max(0, int(y1 * h)), min(w, int(round(x2 * w))), min(h, int(round(y2 * h))))
+    if box[2] - box[0] < 32 or box[3] - box[1] < 32:
+        return None
+    if (box[2] - box[0]) * (box[3] - box[1]) >= 0.97 * w * h:
+        return None
+    return box
+
+
+def detect(detector, img, area=None):
+    """Kör AI:n på hela bilden, eller bara på analysområdet i full upplösning. Träffarna anges alltid i hela
+    bildens pixlar, så att storlek, zoner och ritning fungerar som vanligt."""
+    box = area_box(area, *img.size)
+    if not box:
+        return detector.detect(img)
+    dets = detector.detect(img.crop(box))
+    for d in dets:
+        d["x1"] += box[0]; d["x2"] += box[0]
+        d["y1"] += box[1]; d["y2"] += box[1]
+    return dets
+
+
+def draw(img, dets, zones=None, draw_all=False, area=None):
+    """Ritar rutor runt giltiga träffar (och ev. övriga + zoner + analysområde). Returnerar JPEG-bytes."""
     im = img.copy()
     d = ImageDraw.Draw(im)
     w, h = im.size
     lw = max(2, round(w / 400))
     font = _font(max(12, round(w / 55)))
+    box = area_box(area, w, h)
+    if box:
+        d.rectangle(box, outline=(80, 160, 255), width=lw)
     for z in zones or []:
         d.rectangle([min(z["x1"], z["x2"]) * w, min(z["y1"], z["y2"]) * h,
                      max(z["x1"], z["x2"]) * w, max(z["y1"], z["y2"]) * h],

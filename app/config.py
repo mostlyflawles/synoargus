@@ -79,7 +79,7 @@ DEFAULTS = {
         "user": "",
         "password": "",
         "verify_tls": False,
-        "quality": "balanced",  # high | balanced | low
+        "quality": "high",      # high | balanced | low (high = huvudströmmen: flest pixlar för AI:n)
         "notify_login": True,   # notis till alla notifieringar när inloggningen slutar/börjar fungera
     },
     "auth": {
@@ -143,6 +143,7 @@ def camera_defaults(name, ss_id=None):
         "max_snapshots": None,
         "wait_ms": 0,
         "zones": [],            # [{x1,y1,x2,y2 (0-1), mode: contains|intersect}]
+        "area": None,           # analysområde {x1,y1,x2,y2 (0-1)}: AI:n tittar bara här, i full upplösning
         "modes": [],            # lägen där kameran larmar, tom = alla
         "stream_url": "",       # Översikt: egen adress till videoströmmen (tom = från Surveillance Station)
     }

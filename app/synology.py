@@ -223,7 +223,7 @@ class SurveillanceStation:
         return cams
 
     async def snapshot(self, cam_id):
-        quality = self.cfg.get("synology", "quality") or "balanced"
+        quality = self.cfg.get("synology", "quality") or "high"
         return await self._call({
             "api": "SYNO.SurveillanceStation.Camera", "version": "9", "method": "GetSnapshot",
             "id": str(cam_id), "profileType": str(PROFILE.get(quality, 1))}, raw=True)

@@ -73,7 +73,16 @@ For each camera under **Settings > Cameras**:
 - **Minimum width/height** – ignore tiny detections far away.
 - **Quiet after alarm** – no new alarms for X seconds after one was sent.
 - **Minimum time between analyses** – limits load if Surveillance Station triggers constantly.
-- **Snapshots per motion event** – if the first snapshot shows nothing, take another one.
+- **Snapshots per motion event** – if the first snapshot shows nothing, take another one. Status > Log shows e.g.
+  *Nothing of interest (2 images, AI 230 ms, total 1650 ms)*: the AI time is per image; the total also counts fetching
+  the snapshots from Surveillance Station and the pause between them (700 ms). An alarm stops at the first image that
+  matches and is therefore quicker.
+- **Analysis area** – choose *Draw analysis area* and drag a box. The AI then only looks inside it, but at full
+  resolution. Otherwise the whole image is shrunk to the model's input size (e.g. 640 px), and a person 25 m away on a
+  wide 1080p lens ends up only a few pixels wide. Include the whole area where someone may appear; exclusion zones and
+  minimum size still work as before (in pixels of the whole image). Works best with **Image quality: High** under
+  Settings > Other (the camera's main stream) – *Balanced* and *Low* may be a smaller substream. High is the default for
+  new installs.
 - **Exclusion zones** – press *Get image* and drag boxes, e.g. over the neighbour's driveway.
   *Fully inside* ignores objects completely inside the zone, *Touches* ignores anything touching it.
 

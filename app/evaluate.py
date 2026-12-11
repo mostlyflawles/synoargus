@@ -15,7 +15,7 @@ import statistics
 import time
 
 from .detector import Detector
-from .filters import draw, evaluate
+from .filters import detect, draw, evaluate
 
 log = logging.getLogger("synoargus.evaluate")
 
@@ -142,12 +142,12 @@ class ModelEvaluator:
                 res["fallback"] = True
             res["gpu_unsupported"] = bool(getattr(det, "gpu_skipped", False))   # grafikkretsen klarar inte modellen
             t = time.time()
-            det.detect(img)
+            detect(det, img, cam.get("area"))
             res["first_ms"] = round((time.time() - t) * 1000)
             times = []
             for _ in range(RUNS):
                 t = time.time()
-                raw = det.detect(img)
+                raw = detect(det, img, cam.get("area"))
                 times.append((time.time() - t) * 1000)
             res["ms"] = round(statistics.median(times))
             cfg, w, h = self.cfg, img.size[0], img.size[1]
@@ -155,7 +155,7 @@ class ModelEvaluator:
                                    cfg.cam_setting(cam, "min_width"), cfg.cam_setting(cam, "min_height"),
                                    cam.get("zones"), w, h)
             res["detections"], res["alarm"] = dets, bool(valid)
-            jpeg = draw(img, dets, cam.get("zones"), True)
+            jpeg = draw(img, dets, cam.get("zones"), True, cam.get("area"))
             res["image"] = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
         except Exception as e:
             res["error"] = str(e)

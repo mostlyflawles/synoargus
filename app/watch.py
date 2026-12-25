@@ -28,6 +28,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from . import notifiers, storage, validate
 from .i18n import lang, tr
+from .images import open_image
 
 log = logging.getLogger("synoargus.watch")
 
@@ -53,6 +54,9 @@ EVENT_KEYS = ("arrive", "quiet", "resume", "leave_toward", "leave_other", "enter
 AI_EVERY_S = 2.0            # närvarokontroll med AI: så ofta frågas modellen
 AI_MIN_CONF = 40            # så säker måste AI:n vara för att någon ska räknas som närvarande
 VEHICLES = ("car", "truck", "bus", "motorcycle", "bicycle", "train", "boat")
+LIVING = ("person", "dog", "cat", "horse", "sheep", "cow", "bear", "bird")      # går före fordon i samma bild
+RECHECK_S = 4.0             # ett fordon kontrolleras igen så ofta: någon kan kliva ur eller gå bredvid
+BLIND_S = 60                # så länge utan ny bild från kameran innan bevakningen säger till
 
 DEFAULT_EVENTS = {
     "arrive": {"on": True},
@@ -113,7 +117,7 @@ def clean(body):
 def prep(img):
     """Bild -> liten gråskalebild (numpy) för rörelsemätning."""
     w, h = img.size
-    size = (W, max(8, round(W * h / w)))
+    size = (W, min(4 * W, max(8, round(W * h / w))))
     g = img.convert("L")
     if g.size != size:
         g = g.resize(size, Image.BILINEAR)
@@ -122,7 +126,7 @@ def prep(img):
 
 def decode_small(jpeg):
     """Avkodar en JPEG direkt i låg upplösning (snabbt) och förbereder den."""
-    img = Image.open(io.BytesIO(jpeg))
+    img = open_image(jpeg)
     img.draft("L", (W, W))
     return prep(img)
 
@@ -143,6 +147,7 @@ class Track:
         self.lost = False
         self.real = False           # har rört sig målmedvetet (inte brus, inte en skugga som pendlar)
         self.fired = set()
+        self.recheck = 0.0          # tidigast då spåret prövas igen (se dismiss)
         self.parked = False
 
     def add(self, ts, pos, size, bbox):
@@ -246,6 +251,14 @@ class WatchCore:
             e["bbox"] = [x1 / self.w, y1 / self.h, x2 / self.w, y2 / self.h]
             e["track"] = track.id
         return e
+
+    def dismiss(self, key, ts, track_id):
+        """Händelsen räknades inte (ett fordon): ingen tystnadstid, och spåret får prövas igen om en stund."""
+        self.fired_at.pop(key, None)
+        for t in self.tracks:
+            if t.id == track_id:
+                t.fired.discard(key)
+                t.recheck = ts + RECHECK_S
 
     def _on(self, key):
         return self.cfg["events"][key].get("on")
@@ -454,7 +467,7 @@ class WatchCore:
                         key = "leave_toward" if toward else "leave_other"
                         self._emit(events, key, ts, t)
                 if not t.born_zone and watching:
-                    if "enter" not in t.fired and self._real(t, en["seconds"]):
+                    if "enter" not in t.fired and ts >= t.recheck and self._real(t, en["seconds"]):
                         t.fired.add("enter")
                         self._emit(events, "enter", ts, t)
                     if "stay" not in t.fired and "enter" in t.fired and ts - t.seg0 >= li["stay_seconds"]:
@@ -578,6 +591,8 @@ TITLES = {
     "linger": "Någon dröjer kvar",
     "empty": "Ingen i zonen längre",
     "timeout": "Bevakningen har pågått länge",
+    "no_picture": "Bevakningen får ingen ny bild från kameran",
+    "picture_back": "Bevakningen får bilder från kameran igen",
 }
 
 
@@ -595,6 +610,7 @@ class WatchManager:
         self.calib_active = lambda: None    # sätts i main: kameran som kalibreras, annars None
         self._task = None
         self.paused = None                  # t.ex. "evaluation": bevakningen tar inga bilder under tiden
+        self._sending = set()               # notiser på väg (bevakningen väntar inte på dem)
 
     # ---------------------------------------------------------------- inställningar
     def get(self, camera):
@@ -617,7 +633,40 @@ class WatchManager:
         return out
 
     def _note(self, camera, key, text, **extra):
-        self.log.appendleft({"ts": time.time(), "camera": camera, "key": key, "text": text, **extra})
+        entry = {"ts": time.time(), "camera": camera, "key": key, "text": text, **extra}
+        self.log.appendleft(entry)
+        return entry
+
+    def _remember(self):
+        """Sparar vad som pågår, så att bevakningen fortsätter efter en omstart."""
+        a = self.active
+        try:
+            storage.kv_set("watch", {k: a[k] for k in ("camera", "started", "occupied", "timeout_fired")} if a else None)
+        except Exception as e:
+            log.warning("Bevakningens läge kunde inte sparas: %s", e)
+
+    async def resume(self):
+        """Vid start: fortsätt bevakningen som pågick när SynoArgus stoppades."""
+        r = storage.kv_get("watch")
+        if not isinstance(r, dict) or self.active:
+            return False
+        camera, w = r.get("camera"), self.get(r.get("camera"))
+        limit = (w or {}).get("auto_stop_min") or 0
+        started = float(r.get("started") or 0)
+        if not w or not w.get("zone") or (limit and time.time() - started >= limit * 60):
+            self._remember()
+            self._note(camera, "stop", tr("Bevakningen stoppades ({src})", src=tr("omstart")))
+            return False
+        try:
+            await self.start(camera, occupied=bool(r.get("occupied")), source="omstart")
+        except (Busy, ValueError) as e:
+            log.warning("Bevakningen på %s kunde inte fortsätta efter omstarten: %s", camera, e)
+            self._remember()
+            return False
+        self.active.update(started=started, timeout_fired=bool(r.get("timeout_fired")))
+        self._remember()
+        log.info("Bevakningen på %s fortsätter efter omstarten", camera)
+        return True
 
     # ---------------------------------------------------------------- start och stopp
     async def start(self, camera, occupied=False, source="manuellt"):
@@ -636,6 +685,7 @@ class WatchManager:
         self.active = {"camera": camera, "started": time.time(), "core": None, "source": source,
                        "test": bool(w.get("test")), "occupied": bool(occupied), "timeout_fired": False}
         self._note(camera, "start", tr("Bevakningen startade ({src})", src=tr(source)))
+        self._remember()
         self._task = asyncio.create_task(self._run(camera), context=contextvars.Context())
         return True
 
@@ -643,6 +693,7 @@ class WatchManager:
         a, self.active = self.active, None
         if not a:
             return False
+        self._remember()
         if self._task and not self._task.done() and self._task is not asyncio.current_task():
             self._task.cancel()
         self._note(a["camera"], "stop", tr("Bevakningen stoppades ({src})", src=tr(reason)))
@@ -660,6 +711,7 @@ class WatchManager:
     async def _run(self, camera):
         a = self.active
         last_err = 0
+        a["fresh"] = time.time()            # senast en ny bild kom
         times = deque(maxlen=30)
         try:
             while self.active is a:
@@ -679,6 +731,7 @@ class WatchManager:
                     continue
                 if a.pop("paused", False):
                     self._note(camera, "resume_watch", tr("Bevakningen fortsätter"))
+                    a["fresh"] = time.time()
                 t0 = time.time()
                 try:
                     cam_id = cam.get("ss_id")
@@ -699,6 +752,7 @@ class WatchManager:
                         ms = (time.time() - t1) * 1000
                         a["ms"] = 0.8 * a["ms"] + 0.2 * ms if a.get("ms") else ms
                         a["jpeg"] = jpeg
+                        a["fresh"] = time.time()
                     if w.get("ai_presence") and a.get("core") and t0 - a.get("ai_t", 0) >= AI_EVERY_S and a.get("jpeg"):
                         a["ai_t"] = t0
                         present = await asyncio.to_thread(self._ai_present, a["jpeg"], w, cam)
@@ -713,6 +767,15 @@ class WatchManager:
                     if time.time() - last_err > 60:
                         last_err = time.time()
                         log.warning("Bevakning %s: %s", camera, a["error"])
+                if time.time() - a["fresh"] >= BLIND_S:     # inget svar, eller samma bild om och om igen
+                    if not a.get("blind"):
+                        a["blind"] = True
+                        events.append({"key": "no_picture", "ts": t0})
+                elif a.pop("blind", False):
+                    events.append({"key": "picture_back", "ts": t0})
+                if a.get("core") and (a["core"].occ > 0) != a["occupied"]:
+                    a["occupied"] = a["core"].occ > 0
+                    self._remember()
                 times.append(t0)
                 if len(times) > 3:
                     a["fps"] = (len(times) - 1) / max(0.001, times[-1] - times[0])
@@ -720,6 +783,7 @@ class WatchManager:
                 to = w["events"]["timeout"]
                 if to.get("on") and not a["timeout_fired"] and elapsed >= to["minutes"] * 60:
                     a["timeout_fired"] = True
+                    self._remember()
                     events.append({"key": "timeout", "ts": t0, "minutes": to["minutes"]})
                 for e in events:
                     if self.active is not a:
@@ -738,6 +802,7 @@ class WatchManager:
             log.exception("Bevakning %s", camera)
             if self.active is a:
                 self.active = None
+                self._remember()
                 self._note(camera, "stop", tr("Bevakningen stoppades ({src})", src=tr("fel")))
 
     def _ai_present(self, jpeg, w, cam):
@@ -772,7 +837,7 @@ class WatchManager:
     # ---------------------------------------------------------------- händelser
     def _text(self, w, e, label=None):
         key = e["key"]
-        custom = (w["events"][key].get("text") or "").strip()
+        custom = (w["events"].get(key, {}).get("text") or "").strip()
         if custom:
             return custom
         text = tr(TITLES[key])
@@ -800,6 +865,8 @@ class WatchManager:
             y1 = min(max(0, cy - side / 2), ih - side)
             dets = self.engine.detector.detect(img.crop((int(x1), int(y1), int(x1 + side), int(y1 + side))))
             dets = [d for d in dets if d.get("confidence", 0) >= 35]
+            # någon bredvid en bil ska inte försvinna för att bilen syns tydligare
+            dets = [d for d in dets if d["label"] in LIVING] or dets
             return max(dets, key=lambda d: d["confidence"])["label"] if dets else None
         except Exception as e:
             log.debug("Bevakning, AI: %s", e)
@@ -822,13 +889,17 @@ class WatchManager:
 
     async def _handle(self, a, w, cam, e):
         camera, key = a["camera"], e["key"]
-        jpeg = a.get("jpeg")
+        jpeg = a.get("jpeg") if key != "no_picture" else None       # den gamla bilden visar inte läget nu
         label = None
         if key in ("enter", "linger") and e.get("bbox") and jpeg:
             label = await asyncio.to_thread(self._classify, jpeg, e["bbox"])
             if label in VEHICLES and w["events"]["enter"].get("ignore_vehicles"):
                 e["ignored"] = True
-                self._note(camera, key, tr("Fordon i bild – ignoreras"), ignored=True)
+                if a.get("core"):
+                    a["core"].dismiss(key, e["ts"], e.get("track"))
+                if e.get("track") is None or e.get("track") != a.get("ignored_track"):
+                    a["ignored_track"] = e.get("track")
+                    self._note(camera, key, tr("Fordon i bild – ignoreras"), ignored=True)
                 return
         text = self._text(w, e, label)
         image = None
@@ -837,10 +908,23 @@ class WatchManager:
                 image = await asyncio.to_thread(self._image, jpeg, w, e.get("bbox"))
             except Exception:
                 image = jpeg
-        sent = []
         if a["test"]:
             self._note(camera, key, text, test=True)
             return
+        entry = self._note(camera, key, text, sent=[])
+        task = asyncio.create_task(self._send(entry, w, camera, key, text, image))
+        self._sending.add(task)             # en långsam mottagare får inte stoppa bevakningen
+        task.add_done_callback(self._sending.discard)
+
+    @staticmethod
+    def _chosen(w, key):
+        """Notifieringar som är valda för händelsen, [] = enligt notifieringarnas egna inställningar."""
+        if key in w["events"]:
+            return w["events"][key].get("notifiers") or []
+        on = [e.get("notifiers") or [] for e in w["events"].values() if e.get("on")]     # t.ex. ingen bild: alla som används
+        return [] if not on or any(not x for x in on) else sorted({i for x in on for i in x})
+
+    async def _send(self, entry, w, camera, key, text, image):
         try:
             event_id, rel = storage.save_event(camera, True, [text], [], image, 0)
             base = (self.cfg.get("public_url") or "").rstrip("/")
@@ -849,7 +933,7 @@ class WatchManager:
                      "time": datetime.now().astimezone().isoformat(timespec="seconds"),
                      "image_url": f"{base}/captures/{rel}" if base and rel else None}
             mode = self.engine.modes.current() if self.engine.modes else None
-            chosen = w["events"][key].get("notifiers") or []
+            chosen = self._chosen(w, key)
             targets = [n for n in self.cfg.get("notifiers") or [] if n.get("enabled", True) and (
                 n["id"] in chosen if chosen else notifiers.applies(n, camera, n.get("types") or ["x"], mode))]
             if self.engine.dispatcher:
@@ -861,4 +945,5 @@ class WatchManager:
                 storage.set_notified(event_id, sent)
         except Exception as ex:
             log.warning("Bevakning %s, %s: %s", camera, key, ex)
-        self._note(camera, key, text, sent=sent)
+            return
+        entry["sent"] = sent

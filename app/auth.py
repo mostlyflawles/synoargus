@@ -4,11 +4,15 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
+import re
 import secrets
 import time
 from urllib.parse import urlencode
 
 import httpx
+
+log = logging.getLogger("synoargus.auth")
 
 SESSION_COOKIE = "synoargus_session"
 STATE_COOKIE = "synoargus_sso"
@@ -43,8 +47,35 @@ def verify(secret, token):
         return None
 
 
-def make_session(secret, user, method):
-    return sign(secret, {"u": user, "m": method, "exp": int(time.time()) + SESSION_DAYS * 86400})
+def make_session(secret, user, method, epoch=0):
+    return sign(secret, {"u": user, "m": method, "e": epoch, "exp": int(time.time()) + SESSION_DAYS * 86400})
+
+
+def session_user(cfg, token):
+    """Användaren i en giltig inloggning, annars None. En inloggning slutar gälla när någon har valt "Logga ut
+    överallt" (epoch) och när inloggningssättet den gjordes med har stängts av."""
+    p = verify(cfg.get("secret"), token or "")
+    if not isinstance(p, dict) or not isinstance(p.get("u"), str) or not p["u"]:
+        return None
+    if p.get("e", 0) != (cfg.get("session_epoch") or 0):
+        return None
+    if p.get("m") == "sso" and not sso_enabled(cfg):
+        return None
+    if p.get("m") == "dsm" and not cfg.get("auth", "dsm_login", default=True):
+        return None
+    return p["u"]
+
+
+def same_host(origin, *hosts):
+    """Är Origin (https://namn:port) en av SynoArgus egna adresser? Schemat jämförs inte: bakom en omvänd proxy
+    vet SynoArgus inte alltid att det är https."""
+    m = re.match(r"^(https?)://([^/?#\s]+)$", (origin or "").strip().lower())
+    if not m:
+        return False
+
+    def norm(h):
+        return re.sub(r":(80|443)$", "", (h or "").strip().lower())
+    return norm(m.group(2)) in {norm(h) for h in hosts if h}
 
 
 def is_private(host):
@@ -82,22 +113,46 @@ def user_allowed(cfg, user):
 _discovery = {}
 
 
+def sso_enabled(cfg):
+    sso = cfg.get("auth", "sso") or {}
+    return bool(sso.get("enabled") and sso.get("issuer") and sso.get("client_id"))
+
+
+def sso_verify_tls(cfg):
+    """Kontrollera SSO-serverns certifikat? Egen inställning; äldre installationer följer NAS:ens tills den sparas."""
+    v = cfg.get("auth", "sso", "verify_tls")
+    return bool(cfg.get("synology", "verify_tls")) if v is None else bool(v)
+
+
+def _https(url):
+    if not str(url or "").startswith(("https://", "http://")):
+        raise ValueError("SSO-serverns adress är ogiltig")
+    return url
+
+
 async def discover(issuer, verify_tls):
-    key = issuer.rstrip("/")
+    issuer = issuer.rstrip("/")
+    key = (issuer, verify_tls)
     hit = _discovery.get(key)
     if hit and hit[0] > time.time():
         return hit[1]
     async with httpx.AsyncClient(timeout=10, verify=verify_tls) as c:
-        r = await c.get(key + "/.well-known/openid-configuration")
+        r = await c.get(_https(issuer) + "/.well-known/openid-configuration")
         r.raise_for_status()
         conf = r.json()
+    # ett svar över https får inte skicka koden och nyckeln vidare okrypterat
+    for k in ("authorization_endpoint", "token_endpoint", "userinfo_endpoint"):
+        if conf.get(k) and issuer.startswith("https://") and not str(conf[k]).startswith("https://"):
+            raise ValueError("SSO-servern anger en okrypterad adress")
     _discovery[key] = (time.time() + 3600, conf)
     return conf
 
 
 async def sso_start(cfg):
+    if not sso_enabled(cfg):
+        raise ValueError("SSO är avstängt")
     sso = cfg.get("auth", "sso")
-    conf = await discover(sso["issuer"], bool(cfg.get("synology", "verify_tls")))
+    conf = await discover(sso["issuer"], sso_verify_tls(cfg))
     state, nonce = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
     params = {
         "response_type": "code", "client_id": sso["client_id"], "redirect_uri": sso["redirect_url"],
@@ -109,11 +164,13 @@ async def sso_start(cfg):
 
 
 async def sso_finish(cfg, code, state, state_cookie):
+    if not sso_enabled(cfg):
+        raise ValueError("SSO är avstängt")
     st = verify(cfg.get("secret"), state_cookie or "")
-    if not st or not hmac.compare_digest(st["s"], state or ""):
+    if not st or not st.get("n") or not hmac.compare_digest(str(st.get("s") or "").encode(), (state or "").encode()):
         raise ValueError("Ogiltig eller för gammal SSO-förfrågan, försök igen")
     sso = cfg.get("auth", "sso")
-    verify_tls = bool(cfg.get("synology", "verify_tls"))
+    verify_tls = sso_verify_tls(cfg)
     conf = await discover(sso["issuer"], verify_tls)
     async with httpx.AsyncClient(timeout=10, verify=verify_tls) as c:
         r = await c.post(conf["token_endpoint"], data={
@@ -122,25 +179,44 @@ async def sso_finish(cfg, code, state, state_cookie):
         if r.status_code >= 400:
             raise ValueError(f"SSO-servern godtog inte inloggningen ({r.status_code})")
         tok = r.json()
-        claims = {}
-        # id_token hämtades direkt från SSO-servern i ett eget anrop, så innehållet kan läsas.
-        if tok.get("id_token"):
-            try:
-                claims = json.loads(_unb64(tok["id_token"].split(".")[1]))
-            except Exception:
-                claims = {}
-            if claims.get("nonce") != st["n"]:
-                raise ValueError("SSO-svaret hör inte till den här inloggningen")
-        if conf.get("userinfo_endpoint") and tok.get("access_token"):
+        # id_token hämtades direkt från SSO-servern i ett eget anrop, så innehållet kan läsas utan att signaturen
+        # kontrolleras. Den måste finnas och höra till den här inloggningen, den här servern och den här appen.
+        claims = check_id_token(tok.get("id_token"), sso, conf, st["n"])
+        if not claims.get("username") and conf.get("userinfo_endpoint") and tok.get("access_token"):
             try:
                 ui = await c.get(conf["userinfo_endpoint"],
                                  headers={"Authorization": f"Bearer {tok['access_token']}"})
-                if ui.status_code == 200:
-                    claims.update(ui.json())
-            except Exception:
-                pass
-    user = (claims.get("username") or claims.get("preferred_username") or claims.get("name")
-            or claims.get("email") or claims.get("sub"))
-    if not user:
+                info = ui.json() if ui.status_code == 200 else {}
+                if info.get("sub") == claims["sub"] and info.get("username"):      # samma konto, annars räknas det inte
+                    claims["username"] = info["username"]
+            except Exception as e:
+                log.info("SSO, userinfo: %s", type(e).__name__)
+    # Bara DSM-kontots namn eller serverns eget id. Visningsnamn och e-post kan användaren själv ändra.
+    return str(claims.get("username") or claims["sub"]).strip()
+
+
+def check_id_token(token, sso, conf, nonce, now=None):
+    """Innehållet i id_token, eller ValueError om det saknas eller inte gäller den här inloggningen."""
+    try:
+        claims = json.loads(_unb64(str(token).split(".")[1]))
+        if not isinstance(claims, dict):
+            raise ValueError
+    except Exception:
+        raise ValueError("SSO-servern skickade ingen giltig identitet (id_token)")
+    now = now or time.time()
+    if not hmac.compare_digest(str(claims.get("nonce") or "").encode(), nonce.encode()):
+        raise ValueError("SSO-svaret hör inte till den här inloggningen")
+    good = {str(x).rstrip("/") for x in (conf.get("issuer"), sso.get("issuer")) if x}
+    if str(claims.get("iss") or "").rstrip("/") not in good:
+        raise ValueError("SSO-svaret kommer från en annan server")
+    aud = claims.get("aud")
+    if sso["client_id"] not in (aud if isinstance(aud, list) else [aud]):
+        raise ValueError("SSO-svaret gäller en annan app")
+    try:
+        if float(claims["exp"]) < now - 120:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("SSO-svaret har gått ut")
+    if not claims.get("sub") or not isinstance(claims["sub"], (str, int)):
         raise ValueError("SSO-servern skickade inget användarnamn")
-    return str(user)
+    return claims

@@ -3,6 +3,7 @@
 For each model the ONNX file is taken from ./modeller/<name>.onnx if present, otherwise it is
 downloaded from the official YOLOX release. Output: /models/<name>/<name>.xml + .bin + synoargus.json
 """
+import hashlib
 import json
 import os
 import shutil
@@ -22,6 +23,26 @@ def log(msg):
     print(f"[SynoArgus] {msg}", flush=True)
 
 
+def checksums():
+    """SHA-256 of the official files. A downloaded file that does not match is never used."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model-checksums.json")
+    with open(path) as f:
+        return json.load(f)
+
+
+def verified(name, path, sums):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for part in iter(lambda: f.read(1 << 20), b""):
+            h.update(part)
+    want = sums.get(name)
+    if want and h.hexdigest() != want.lower():
+        log(f"{name}: WRONG CHECKSUM {h.hexdigest()}, expected {want}")
+        return False
+    log(f"{name}: sha256 {h.hexdigest()}" + (" OK" if want else " (no known checksum to compare with)"))
+    return True
+
+
 def fetch(name):
     local = os.path.join(LOCAL, f"{name}.onnx")
     if os.path.isfile(local) and os.path.getsize(local) > 100_000:
@@ -35,7 +56,7 @@ def fetch(name):
             req = urllib.request.Request(url, headers={"User-Agent": "SynoArgus-build"})
             with urllib.request.urlopen(req, timeout=180) as r, open(target, "wb") as f:
                 shutil.copyfileobj(r, f)
-            if os.path.getsize(target) > 100_000:
+            if os.path.getsize(target) > 100_000 and verified(name, target, checksums()):
                 return target
         except Exception as e:
             log(f"{name}: failed: {e}")

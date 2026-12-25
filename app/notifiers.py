@@ -10,12 +10,23 @@ from urllib.parse import quote
 
 import httpx
 
+from . import net
 from .config import type_name
 
 log = logging.getLogger("synoargus.notify")
 
 KINDS = ("pushbullet", "webhook", "mqtt", "email", "telegram", "ntfy")
 SECRET_FIELDS = ("api_key", "password", "token", "bot_token")
+
+
+def scrub(text, n):
+    """Felmeddelanden visas och sparas: adressens väg och frågor, lösenord och nycklar tas bort."""
+    text = str(text or "")
+    for k in SECRET_FIELDS + ("topic",):
+        v = str(n.get(k) or "")
+        if len(v) >= 4:
+            text = text.replace(v, "***").replace(quote(v, safe=""), "***")
+    return re.sub(r"\b([a-z][a-z0-9+]*://)(?:[^/\s@]*@)?([^/\s?#'\"]+)[^\s'\"]*", r"\1\2/…", text)[:300]
 
 PLACEHOLDER_RE = re.compile(r"%([A-Za-zÅÄÖåäö_]+)%")
 
@@ -82,7 +93,8 @@ def new_notifier(kind):
         base.update({"url": "", "method": "POST", "auth": "none", "username": "", "password": "",
                      "token": "", "send_image": False, "verify_tls": True})
     elif kind == "mqtt":
-        base.update({"host": "", "port": 1883, "username": "", "password": "", "base_topic": "synoargus",
+        base.update({"host": "", "port": 1883, "tls": False, "verify_tls": True, "username": "", "password": "",
+                     "base_topic": "synoargus",
                      "send_image": False, "retain": False, "qos": 0})
     elif kind == "email":
         base.update({"host": "", "port": 587, "security": "starttls", "username": "", "password": "",
@@ -157,6 +169,7 @@ async def send_webhook(n, event, jpeg):
     payload = build_payload(event)
     templated = has_placeholders(n["url"])
     url = render(n["url"], event, url=True)
+    await net.check_target(url)
     async with httpx.AsyncClient(timeout=20, verify=n.get("verify_tls", True)) as c:
         if method == "GET":
             params = None if templated else {"camera": payload["camera"], "types": ",".join(payload["types"]),
@@ -176,8 +189,15 @@ def _mqtt_publish(n, topic, payload):
     auth = None
     if n.get("username"):
         auth = {"username": n["username"], "password": n.get("password") or None}
+    tls = None
+    if n.get("tls"):
+        import ssl
+        tls = ssl.create_default_context()
+        if not n.get("verify_tls", True):       # egen server med eget certifikat
+            tls.check_hostname = False
+            tls.verify_mode = ssl.CERT_NONE
     publish.single(topic, payload=payload, qos=int(n.get("qos", 0)), retain=bool(n.get("retain")),
-                   hostname=n["host"], port=int(n.get("port") or 1883), auth=auth,
+                   hostname=n["host"], port=int(n.get("port") or (8883 if tls else 1883)), auth=auth, tls=tls,
                    client_id=f"synoargus-{uuid.uuid4().hex[:6]}", keepalive=30)
 
 
@@ -262,6 +282,7 @@ async def send_ntfy(n, event, jpeg):
     topic = (n.get("topic") or "").strip("/")
     if not topic:
         raise ValueError("Inget ämne (topic)")
+    await net.check_target(server)
     headers = {}
     auth = None
     if n.get("auth") == "token" and n.get("token"):
@@ -304,5 +325,6 @@ async def send(n, event, jpeg):
         msg = f"HTTP {e.response.status_code}: {e.response.text[:200]}"
     except Exception as e:
         msg = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+    msg = scrub(msg, n)
     log.warning("Notifierare %s (%s) misslyckades: %s", n.get("name") or n["id"], n["type"], msg)
     return False, msg

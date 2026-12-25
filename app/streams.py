@@ -16,6 +16,8 @@ import time
 
 import httpx
 
+from . import net
+
 log = logging.getLogger("synoargus.streams")
 
 API = "http://127.0.0.1:1984"
@@ -41,7 +43,10 @@ log:
 
 def mask(text):
     """Tar bort användarnamn och lösenord ur adresser (rtsp://user:pass@host -> rtsp://***@host)."""
-    text = re.sub(r"(\w+://)[^/@\s]+@", r"\1***@", str(text or ""))
+    # till sista @ i adressen: ett lösenord kan innehålla både / och @
+    text = re.sub(r"(\w+://)[^\s\"'<>\\]*@", r"\1***@", str(text or ""))
+    text = re.sub(r"([?&](?:password|passwd|pwd|pass|psw|user|username|usr|token|key|auth|_sid)=)[^&\s\"'<>\\]+",
+                  r"\1***", text, flags=re.I)
     return re.sub(r'(StmKey=(?:\\?"|%22)?)[0-9A-Za-z]+', r"\1***", text)       # Surveillance Stations strömnyckel
 
 
@@ -161,6 +166,9 @@ class Streams:
                 p = paths.get(cam.get("ss_id")) or {}
                 url, source = p.get("rtspPath") or "", "ss"
                 url = _with_credentials(url, syn.get("user"), syn.get("password"))
+            if url and not await asyncio.to_thread(net.stream_ok, url):
+                log.warning("Strömadressen för %s används inte: %s", cam["name"], mask(url)[:200])
+                url = ""
             if url:
                 wanted[stream_name(cam)] = {"camera": cam["name"], "url": url, "from": source}
         errors = []

@@ -3,8 +3,9 @@
 This guide covers everything after installation. Installing the container is described in the [README](../README.md).
 The same guide (shorter, in English and Swedish) is available in SynoArgus under **Guide**.
 
-The menu: **Events · Settings · Status · Guide**. Settings has five tabs: **Cameras · Notifications · Watch · Modes · Other**.
-**Save** appears at the top, below the tabs, as soon as something has been changed, and stays there while you scroll.
+The menu: **Events · Settings · Status · Guide**. Settings is a list in two groups: **Monitoring** (Cameras,
+Notifications, Watch, Modes) and **System** (Connection, AI model, Storage, Login and security, Backup, App and language).
+**Save** appears at the top as soon as something has been changed, and stays there while you scroll.
 If you leave a tab, camera or the page with unsaved changes, SynoArgus asks first.
 
 <img src="../app/static/guide/en-events.jpg" alt="The Events page" width="720">
@@ -63,13 +64,15 @@ turns this on for existing rules.
 
 ## 2. Configure cameras
 
-For each camera under **Settings > Cameras**:
+**Settings > Cameras**: choose a camera. The switch *The camera is on* turns the analysis on and off, and the list below shows
+the state of each part: *What gives an event?*, *Zones and area*, *Test*, *Motion*, *Calibration* and *Link* (the Action Rule
+in Surveillance Station and the video stream). A missing rule is shown in red. Changes in several parts are saved together.
 
 <img src="../app/static/guide/en-camera.jpg" alt="Camera settings" width="720">
 
-- **What should be registered as an event?** – object types (the built-in models know the 80 COCO classes).
+- **What gives an event?** – object types (the built-in models know the 80 COCO classes).
 - **Active in mode** – in which [modes](#4-modes-and-home-mode) the camera alarms (none selected = all).
-- **Minimum confidence (%)** – how sure the AI must be (10–95). Empty = the default under Settings > Other.
+- **Minimum confidence (%)** – how sure the AI must be (10–95). Empty = the default under Settings > AI model.
 - **Minimum width/height** – ignore tiny detections far away.
 - **Quiet after alarm** – no new alarms for X seconds after one was sent.
 - **Minimum time between analyses** – limits load if Surveillance Station triggers constantly.
@@ -81,7 +84,7 @@ For each camera under **Settings > Cameras**:
   resolution. Otherwise the whole image is shrunk to the model's input size (e.g. 640 px), and a person 25 m away on a
   wide 1080p lens ends up only a few pixels wide. Include the whole area where someone may appear; exclusion zones and
   minimum size still work as before (in pixels of the whole image). Works best with **Image quality: High** under
-  Settings > Other (the camera's main stream) – *Balanced* and *Low* may be a smaller substream. High is the default for
+  Settings > Connection (the camera's main stream) – *Balanced* and *Low* may be a smaller substream. High is the default for
   new installs.
 - **Exclusion zones** – press *Get image* and drag boxes, e.g. over the neighbour's driveway.
   *Fully inside* ignores objects completely inside the zone, *Touches* ignores anything touching it.
@@ -182,7 +185,7 @@ Waiting notifications are marked ⏳ under Events and can be requested for 24 ho
 (all cameras, types and modes) gets a yellow warning.
 
 `%image%` links require being logged in to SynoArgus and are only reachable from your network (or VPN).
-Set the address used in links under Settings > Other > Storage.
+Set the address used in links under Settings > Connection.
 
 ## 4. Modes and Home Mode
 
@@ -330,7 +333,8 @@ stopping for two seconds, and insects flashing in the infrared light for a fract
 - Low sun (moving shadows), rain, snow and headlights can give false *Someone enters the picture*. Use test mode and
   exclusion zones, and raise the times if needed.
 - One watch at a time, and not together with a calibration. Normal alarms work as usual. After a restart of the
-  container the watch has to be started again.
+  container a running watch continues by itself, unless its time has run out.
+- If no picture arrives for a minute you get *no picture*, and a message when the pictures are back.
 - The page shows images per second and milliseconds per image so you can see the load. On a desktop CPU the motion
   analysis takes 15–30 ms per image; a Celeron J3455 is several times slower, which is still well within 3 images/s.
 - It is an aid, not a guarantee.
@@ -358,15 +362,15 @@ The **Overview** tab shows all cameras at once, much like Multi View in Surveill
 
 - Overview is the **start page**.
 - **Layouts** 1, 1×2, 1×3, 2×2 and 2×3 (stored in the browser; more cameras than tiles give pages).
-- **Tap a camera** for full screen. Sound on at once is a setting (Settings > Other > Overview). **Zoom** by pinching,
+- **Tap a camera** for full screen. Sound on at once is a setting (Settings > App and language). **Zoom** by pinching,
   with + / −, or by double-tapping; drag to move the picture, ⟲ resets.
 - **Tap the date and time** to choose a point in time to play from.
 - Recordings are played **one minute at a time**. SynoArgus fetches each part from Surveillance Station into a
   temporary file on the NAS (`data/cache/recordings`, removed after 10 minutes, at most 500 MB) and serves it from
   there with range support, so it starts at once and is fetched only once. Each tile plays on its own.
 - Where there is no recording, SynoArgus's own image from the event is shown instead.
-- **Controls:** **<!** previous event (in live: the latest), −1 min, −10 s, **⏸/▶**, +10 s, +1 min and **!>** next event
-  (after the last one: live); if they do not fit on one row, <! and !> get a row of their own. An event is played from
+- **Controls:** **arrow and bell** previous event (in live: the latest), −1 min, −10 s, **⏸/▶**, +10 s, +1 min and **bell and arrow** next event
+  (after the last one: live); if they do not fit on one row, the event buttons get a row of their own. An event is played from
   3 s before it. Pause in live freezes the picture; ▶ returns to live. Below the buttons: the date and time of what is
   shown, with **LIVE** next to them. The help text is folded under *Help*.
 - **Timeline** at the bottom: recordings from Surveillance Station (blue) and SynoArgus events (orange). Drag it to play
@@ -378,7 +382,7 @@ How it works:
   127.0.0.1 inside the container only; the browser talks to SynoArgus, which only lets logged-in users through.
   The video is sent as fragmented MP4 over a WebSocket (Media Source Extensions); no extra port is opened.
 - The stream address (RTSP) is read from Surveillance Station. If a camera does not show, enter its own address under
-  **Cameras > Video stream for Overview**, e.g. `rtsp://user:password@192.168.1.20:554/stream1`. The address is masked
+  **the camera > Link > Video stream for Overview**, e.g. `rtsp://user:password@192.168.1.20:554/stream1`. The address is masked
   in exports without secrets.
 - **Sound:** AAC is passed through; G.711 (PCMA/PCMU) is converted by go2rtc. Browsers start video muted until you tap.
 - If live video cannot be played, the tile falls back to a snapshot every other second.
@@ -388,7 +392,7 @@ How it works:
 - **Recordings** are played through SynoArgus from Surveillance Station's recording API, five minutes at a time. The
   SynoArgus account must be allowed to view recordings (error 105 = missing permission).
 - Playback that stands still is reloaded automatically (three attempts, then *Playback got stuck* – ▶ tries again).
-- *Show raw data for troubleshooting* (turn it on under Settings > Other > Overview) shows what Surveillance Station
+- *Show raw data for troubleshooting* (turn it on under Settings > App and language) shows what Surveillance Station
   returns (passwords and stream keys removed), the recordings of the last 24 hours and how they were read, a two-second
   test playback and the latest playbacks. *Test fetching from Surveillance Station* tries several ways of fetching a
   part of a recording and shows how many seconds of video each one gave.
@@ -409,11 +413,11 @@ GET http://<NAS-IP>:8686/api/control?token=<token>&camera=Hallway&action=on
 - `action`: `on`, `off`, `toggle` or `status`
 - The response is JSON with the current state of the affected cameras.
 
-Settings > Other > *Control cameras (webhook)* builds the URL (with your token) for you.
+Settings > Login and security > *Addresses for control* builds the URL (with your token) for you.
 
 ## 9. Install as an app (PWA) and https
 
-Under **Settings > Other > Install as an app** SynoArgus can be added to the home screen or desktop and opens in its
+Under **Settings > App and language** SynoArgus can be added to the home screen or desktop and opens in its
 own window. Browsers only allow this on **https**. On iPhone/iPad: Share > *Add to Home Screen*.
 The app always needs the NAS – without a connection it shows a short message instead of a blank page.
 
@@ -440,19 +444,23 @@ reverse proxy), so login throttling and the "setup only from the home network" c
 2. SSO Server > **Service**: enable **OIDC** and set a server URL (e.g. `https://192.168.1.10:5001`).
 3. **Application list** > **Add** > OIDC:
    - Name: SynoArgus
-   - Redirect URI: `http://<NAS-IP>:8686/auth/sso/callback` (shown in SynoArgus under Settings > Other > Login)
+   - Redirect URI: `http://<NAS-IP>:8686/auth/sso/callback` (shown in SynoArgus under Settings > Login and security)
 4. Copy **Application ID** and **Application Secret** to SynoArgus, and the **well-known URL**
    (or just the part before `/.well-known/…`) to *Issuer*.
 5. Check *Enable SSO* and save. The login page now shows *Log in with Synology SSO*.
 
-If the NAS uses a self-signed certificate on that address, leave *Verify HTTPS certificate* unchecked under Surveillance Station.
+The certificate of the SSO server is checked (*Check the certificate for SSO*). Turn it off only if the NAS uses a self-signed
+certificate on that address. An SSO login set up before 1.2 keeps the choice made under Surveillance Station.
+
+The account name is taken from `username` or `sub` in the signed answer – not from name or email, which users can often change
+themselves. If a login that used to work is refused, the name is in the container log; add exactly that name to the allowed accounts.
 **Allowed DSM accounts** apply to both password login and SSO.
 
 ## 11. Own models (YOLO26 etc.)
 
 ### Evaluate models
 
-Settings > Other > AI > **Evaluate models**: choose a camera and press **Evaluate**. The setting under *Compute* is
+Settings > AI model > **Evaluate models**: choose a camera and press **Evaluate**. The setting under *Compute* is
 used as it stands in the list, even if not saved. **Cancel** stops after the model that is running. Each camera keeps
 its latest evaluation (in `data/evaluations`) – switch camera in the list to see it; **Delete** removes it. SynoArgus takes **one** image and
 lets every installed model analyse it with that camera's current settings (types, minimum confidence, zones, minimum
@@ -487,9 +495,12 @@ The built-in models are YOLOX tiny/s/m (Apache-2.0). You can add Ultralytics mod
 4. The converter (~3 GB image with PyTorch) starts, converts new files to `data/models` and stops by itself.
    **Wait until `synoargus-converter` shows as stopped** in Container Manager (status *Exited*) – its log ends with
    `Converted: …`. This takes a few minutes per model.
-5. Then choose the model in SynoArgus under Settings > Other > AI – your models are listed as *own*. No restart needed.
+5. Then choose the model in SynoArgus under Settings > AI model – your models are listed as *own*. No restart needed.
    Recommended on a Celeron J3455: an **s** model (e.g. `yolo26s`). Check the time with *Take snapshot and analyse*;
    under ~1 s per image is good.
+
+A `.pt` file can contain program code. The converter reads the file first and refuses anything that is not an ordinary Ultralytics
+model; the log says what it found. If you trust the file anyway, add `TRUST_MODELS=1` under `environment:` for the converter.
 
 To add more models later, put the files in `modeller` and start the `synoargus-converter` container again.
 You can comment the block out afterwards to save space (and delete the converter image).
@@ -498,18 +509,20 @@ You can comment the block out afterwards to save space (and delete the converter
 
 ## 12. Backup, restore and storage
 
-Settings > Other > *Backup*:
+Settings > Backup:
 
 - **Export** downloads a JSON file with all settings: cameras, zones, notifiers and the trigger token
   (so your Action Rules keep working). With *Include passwords and keys* the file contains passwords in plain text – keep it safe.
-- **Import** replaces all settings. Passwords missing from the file (export without secrets) keep their current values.
+- **Import** replaces all settings. SynoArgus first shows what would be added, changed and removed – cameras, notifications and
+  where they send, the NAS address, who may log in – and saves nothing until you confirm. Passwords missing from the file keep
+  their current values, except where the address is different: those are left empty and listed.
 
 Images and history are not part of the export; they live in `data/captures` and `data/history.db`.
 Without secrets, webhook URLs, ntfy topics and camera stream addresses are masked too.
 
-**Storage** (Settings > Other): events are kept for X days **or** until the images take up Y MB, whichever comes first
+**Storage** (Settings > Storage): events are kept for X days **or** until the images take up Y MB, whichever comes first
 (default 14 days and 2000 MB, 0 = no size limit). The oldest are removed first, checked every 10 minutes. The space used
-is shown under Other and on Status.
+is shown there and on Status.
 Every import is checked; invalid values are refused with the name of the field.
 
 ## 13. Security notes
@@ -517,14 +530,24 @@ Every import is checked; invalid values are refused with the name of the field.
 - **Do not expose SynoArgus to the internet** – no port forwarding, no public reverse proxy. It shows your cameras and
   recordings. When away, connect to the home network with a VPN (VPN Server in DSM, WireGuard in the router, Tailscale …)
   and use the usual address. Alerts still reach you, since they are sent out from the NAS.
+- **Use https if you log in from outside your home network** – see [Install as an app](#9-install-as-an-app-pwa-and-https).
+  Over http the password can be read on the way; the login page says so.
+- **A saved password belongs to its address.** If you change the address of the NAS, a notification or SSO, you have to enter the
+  password again.
+- **Log out everywhere** (Settings > Login and security) ends every session. Turning off a login method also ends its sessions.
 - Passwords and keys are stored in plain text in `data/config.json`, readable by root only. SynoArgus keeps the
-  previous version as `config.json.bak` and uses it if the file cannot be read.
+  previous version as `config.json.bak` and uses it if the file cannot be read. If both are damaged SynoArgus locks itself
+  (see [Troubleshooting](#troubleshooting)) instead of starting a new setup.
 - The container log contains no passwords, session ids or webhook addresses (from 0.6). Logs from earlier versions may
   contain them – clear them, and do not paste old logs into an issue.
-- The trigger token is part of the webhook URLs. Treat it like a password; change it under Settings > Other if it leaks
-  (then use *Update the address* under each camera).
+- The trigger token is part of the webhook URLs. Treat it like a password; change it with *Change key* under Settings > Login and
+  security if it leaks. The Action Rules are updated if the account may do that (otherwise use *Update the address* under
+  the camera > Link); addresses in other systems you change yourself.
 - *Show raw data from Surveillance Station* masks passwords, keys and the addresses of other rules.
-- Login is throttled: 5 failed attempts per address or 10 per account within 5 minutes.
+- Login is throttled: 5 failed attempts per address within 5 minutes, and limits per account and for how many reach DSM, so that
+  someone guessing does not get SynoArgus blocked by DSM. A correct password does not count.
+- Changes are only accepted from SynoArgus' own page, not from other pages open in the same browser. Webhooks are not affected.
+- **MQTT** can be encrypted: *Encrypt the connection (TLS)* on the notification (port 8883 unless you choose another).
 - The first setup is only allowed from the local network.
 
 ---
@@ -535,17 +558,22 @@ Every import is checked; invalid values are refused with the name of the field.
 DSM's auto block has blocked the address SynoArgus calls from after failed logins – usually because the password of the
 SynoArgus account was changed in DSM. Remove the address under DSM *Control Panel > Security > Protection > Auto Block >
 Allow/Block List > Block List* (often `172.17.0.1` or similar with Docker's default network) and enter the new password under
-Settings > Other. After a login error (wrong password, disabled account, two-step verification, blocked address) SynoArgus
-stops trying, so DSM does not block it; it tries again when you save the settings, press *Try again now* under Status, or
+Settings > Connection. After a login error (wrong password, disabled account, two-step verification, blocked address) SynoArgus
+stops trying, so DSM does not block it; it tries again when you save the settings, press *Try again* under Connection, or
 after 15 minutes. A network error (the NAS does not answer) gives waits from 10 s up to 5 min. With *Send a notification if
 SynoArgus cannot log in* (on by default) all active notifications get a message when it stops working and when it works again
 (camera `Surveillance Station`, `watch_event` `login_failed` / `login_ok` in webhook payloads).
 Log in to SynoArgus with your own DSM account: if only the service account may log in and its password is changed, you are
-locked out (see below). SynoArgus warns about this under Settings > Other > Login and in the setup.
+locked out (see below). SynoArgus warns about this under Settings > Login and security and in the setup.
+
+**SynoArgus is locked**
+Both `data/config.json` and `config.json.bak` are damaged. Nothing is overwritten and nothing is analysed. Put back a working
+`config.json`, for example from Hyper Backup, and restart the container. Without a copy: move both files away and restart – the
+setup then starts from the beginning. A damaged file that could be replaced by the backup is kept as `config.json.damaged`.
 
 **Locked out of SynoArgus**
 Remove the `#` in front of `- SYNOARGUS_UNLOCK=1` in `docker-compose.yml` and build the project. All DSM accounts can now log in.
-Add your account under Settings > Other > Login, put the `#` back and build again.
+Add your account under Settings > Login and security, put the `#` back and build again.
 (`data/config.json` is readable by root only, so it cannot be opened with Text Editor.)
 
 **"pull access denied" / image not found**
@@ -560,7 +588,7 @@ The header shows *Calibrating – alarms delayed*.
 
 **Nothing happens when there is motion**
 Check under Status > Log whether SynoArgus receives the trigger. *ignored (mode …)* means the camera does not alarm in the current mode. If not: is the Action Rule enabled (also in Home Mode)?
-Does *Send test* in the Action Rule work? Is the camera *Active* in SynoArgus?
+Does *Send test* in the Action Rule work? Is *The camera is on* set in SynoArgus?
 
 **The AI finds nothing / too much**
 Use *Take snapshot and analyse* to see all detections with confidence and the reason they are rejected.
@@ -585,9 +613,9 @@ If a container is stuck anyway: `sudo docker rm -f synoargus` over SSH, then *Bu
 The browser may have kept old files. Reload the page; from 0.7 the files carry the version number and this is not needed.
 
 **Overview only shows still images**
-Live video could not be started. Turn on raw data under Settings > Other > Overview and open *Show raw data for
+Live video could not be started. Turn on raw data under Settings > App and language and open *Show raw data for
 troubleshooting*; if the address is empty or wrong, enter the
-camera's own RTSP address under Cameras > Video stream for Overview.
+camera's own RTSP address under the camera > Link > Video stream for Overview.
 
 **Install as an app is greyed out**
 The page must be opened over https, see [Install as an app](#9-install-as-an-app-pwa-and-https).

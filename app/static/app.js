@@ -6,8 +6,10 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const main = $('#main');
-let S = { state: null, cfg: null, types: null, models: [], triggerBase: '', tab: 'overview', sub: 'cameras', cam: null, lang: 'sv', update: null, dirty: null, prio: 0 };
-try { const v = localStorage.getItem('synoargus.sub'); if (['cameras', 'notifiers', 'watch', 'modes', 'other'].includes(v)) S.sub = v; } catch (e) { /* */ }
+let S = { state: null, cfg: null, types: null, models: [], triggerBase: '', tab: 'overview', sub: 'cameras', cam: null, camPage: '', syn: null, notice: '', lang: 'sv', update: null, dirty: null, prio: 0 };
+const SUBS = ['cameras', 'notifiers', 'watch', 'modes', 'connection', 'ai', 'storage', 'login', 'backup', 'app'];
+try { const v = localStorage.getItem('synoargus.sub'); if (SUBS.includes(v)) S.sub = v; } catch (e) { /* */ }
+const wideScreen = matchMedia('(min-width: 821px)');      // dator: listan med inställningar står kvar till vänster
 const stoppers = new Set();  // livebild, rörelsemätare m.m. som ska stoppas när man byter vy
 function stopAll() { stoppers.forEach(f => { try { f(); } catch (e) { /* */ } }); stoppers.clear(); }
 
@@ -68,7 +70,7 @@ const EN = {
   'Anslut till Surveillance Station. Använd ett eget konto för SynoArgus utan tvåstegsverifiering, med behörighet till Surveillance Station.': 'Connect to Surveillance Station. Use a dedicated account for SynoArgus without 2-step verification, with access to Surveillance Station.',
   'NAS-adress': 'NAS address', 'Användare för Surveillance Station': 'Surveillance Station user', 'Kontrollera HTTPS-certifikat': 'Verify HTTPS certificate',
   'Vem får logga in i SynoArgus?': 'Who may log in to SynoArgus?',
-  'Ange ditt eget DSM-konto. Det blir det enda kontot som får logga in (fler kan läggas till under Inställningar > Övrigt > Inloggning). Lämnar du fältet tomt blir tjänstekontot ovan det enda som får logga in.': 'Enter your own DSM account. It becomes the only account allowed to log in (more can be added under Settings > Other > Login). If you leave it empty, the service account above becomes the only one allowed.',
+  'Ange ditt eget DSM-konto. Det blir det enda kontot som får logga in (fler kan läggas till under Inställningar > Inloggning och säkerhet). Lämnar du fältet tomt blir tjänstekontot ovan det enda som får logga in.': 'Enter your own DSM account. It becomes the only account allowed to log in (more can be added under Settings > Login and security). If you leave it empty, the service account above becomes the only one allowed.',
   'Ditt DSM-konto': 'Your DSM account', 'Engångskod (om tvåstegsverifiering)': 'One-time code (if 2-step verification)',
   'Anslut och starta': 'Connect and start', 'Ansluter…': 'Connecting…', 'Klart! {n} kameror hittades.': 'Done! {n} cameras found.', 'Språk': 'Language',
   // inloggning
@@ -277,11 +279,26 @@ function copyText(text, el) {
 }
 
 function copyRow(id, text) {
-  return `<div class="copy"><code id="${id}">${esc(text)}</code><button type="button" class="btn" data-copy="${id}">${t('Kopiera')}</button></div>`;
+  return `<div class="copy"><code id="${esc(id)}">${esc(text)}</code><button type="button" class="btn" data-copy="${esc(id)}">${t('Kopiera')}</button></div>`;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-copy]');
   if (b) { const el = document.getElementById(b.dataset.copy); if (el) copyText(el.textContent, el); }
+});
+
+/* Valda knappar (typer, lägen, dagar …) ska höras i skärmläsare: aria-pressed följer klassen "on" */
+function syncChip(b) {
+  if (!b.matches('button.chip') || 'ph' in b.dataset || 'rm' in b.dataset) return;
+  const v = String(b.classList.contains('on'));
+  if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v);
+}
+new MutationObserver(list => list.forEach(m => {
+  if (m.type === 'attributes') return syncChip(m.target);
+  m.addedNodes.forEach(n => { if (n.nodeType === 1) [n, ...n.querySelectorAll('button.chip')].forEach(syncChip); });
+})).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+/* Bilder och rutor som går att trycka på (role="button") fungerar även med Enter och mellanslag */
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role="button"]')) { e.preventDefault(); e.target.click(); }
 });
 
 /* ---------------------------------------------------------------- platshållare */
@@ -321,6 +338,7 @@ async function boot() {
   document.documentElement.lang = S.lang;
   translateChrome();
   if (S.state.logged_in) { await loadConfig(); checkUpdateBadge(); pollSynology(); }
+  try { history.replaceState(here(), ''); } catch (e) { /* */ }
   setPriority(S.state.priority?.until);
   setEvalPill(S.state.evaluating);
   setWatchPill(S.state.watch);
@@ -328,20 +346,26 @@ async function boot() {
 }
 
 function translateChrome() {
-  $$('#nav button, #subnav button').forEach(b => { b.textContent = t(b.dataset.label); });
+  $$('#nav button').forEach(b => { b.textContent = t(b.dataset.label); });
   $('#logoutBtn').textContent = t('Logga ut');
   $('#saveBarText').textContent = t('Osparade ändringar'); $('#saveTop').textContent = t('Spara');
-  $('#viewerClose').textContent = t('Stäng');
+  $('#viewerClose').textContent = t('Stäng'); $('#viewer').setAttribute('aria-label', t('Bild'));
 }
 
 async function loadConfig() {
   const j = await api('/api/config');
-  S.cfg = j.config; S.types = j.types; S.models = j.models || []; S.triggerBase = j.trigger_base;
+  S.cfg = j.config; S.types = j.types; S.models = j.models || []; S.triggerBase = j.trigger_base; S.ssoTls = j.sso_verify_tls;
+  drawSetNav();
 }
 
 async function checkUpdateBadge() {
   try { S.update = await api('/api/update'); } catch (e) { S.update = null; }
-  $('#nav button[data-tab=status]').classList.toggle('badge', !!S.update?.newer);
+  updateBadge();
+}
+function updateBadge() {
+  const b = $('#nav button[data-tab=status]'), on = !!S.update?.newer;
+  b.classList.toggle('badge', on);
+  if (on) b.setAttribute('aria-label', t('Status') + ' – ' + t('Ny version finns!')); else b.removeAttribute('aria-label');
 }
 
 /* ---------------------------------------------------------------- osparade ändringar */
@@ -357,7 +381,7 @@ function refreshSave() {
   const bar = $('#saveBar'); if (!bar) return;
   const target = S.saveBtn && $(S.saveBtn);
   const on = !!(S.state?.logged_in && target && isDirty());
-  if (bar.hidden === on) { bar.hidden = !on; placeSubnav(); }
+  if (bar.hidden === on) { bar.hidden = !on; placeBars(); }
   $('#saveTop').disabled = !!(target && target.disabled);
 }
 ['input', 'change', 'click', 'keyup'].forEach(ev => document.addEventListener(ev, () => setTimeout(refreshSave, 0), true));
@@ -365,7 +389,7 @@ setInterval(refreshSave, 700);
 $('#saveTop').addEventListener('click', () => { const b = S.saveBtn && $(S.saveBtn); if (b && !b.disabled) b.click(); });
 
 /* Inloggningen i Surveillance Station: visas i sidhuvudet när den inte fungerar */
-$('#synPill').addEventListener('click', () => go('status'));
+$('#synPill').addEventListener('click', () => go('settings', 'connection'));
 let synTimer = null;
 function synText(st) {
   if (!st || st.ok) return '';
@@ -373,22 +397,32 @@ function synText(st) {
   return t('Kan inte logga in i Surveillance Station: {e}', { e: st.error }) + (when ? ' ' + t('Nytt försök {t} eller när du sparar inställningarna.', { t: when }) : '');
 }
 function setSynPill(st) {
+  S.syn = st || S.syn; drawSetNav();
   const pill = $('#synPill'); if (!pill) return;
   pill.hidden = !(S.state?.logged_in && st && !st.ok);
-  pill.innerHTML = `<span class="l">⚠ ${esc(t('Synology-inloggning'))}</span><span class="s">⚠</span>`;
+  pill.innerHTML = `<span class="l">⚠ ${esc(t('Synology-inloggning'))}</span><span class="s">⚠ ${esc(t('Fel'))}</span>`;
   pill.title = synText(st);
 }
 async function pollSynology() {
   clearTimeout(synTimer);
-  try { const st = await api('/api/synology/status'); S.syn = st; setSynPill(st); } catch (e) { /* */ }
+  try { setSynPill(await api('/api/synology/status')); } catch (e) { /* */ }
   synTimer = setTimeout(pollSynology, 30000);
 }
 function go(tab, sub) {
   if (!confirmLeave()) return;
-  S.tab = tab;
-  if (sub) { S.sub = sub; try { localStorage.setItem('synoargus.sub', sub); } catch (e) { /* */ } }
-  render(); window.scrollTo(0, 0);
+  S.tab = tab; S.camPage = '';
+  if (sub !== undefined) { S.sub = sub; try { localStorage.setItem('synoargus.sub', sub); } catch (e) { /* */ } }
+  remember(); render(); window.scrollTo(0, 0);
 }
+/* webbläsarens bakåtknapp går till förra sidan i SynoArgus */
+function here() { return { tab: S.tab, sub: S.sub, cam: S.cam, page: S.camPage }; }
+function remember() { try { if (JSON.stringify(history.state) !== JSON.stringify(here())) history.pushState(here(), ''); } catch (e) { /* */ } }
+window.addEventListener('popstate', e => {
+  const h = e.state; if (!h || !S.state?.logged_in) return;
+  if (S.showCam && S.tab === 'settings' && S.sub === 'cameras' && h.tab === S.tab && h.sub === S.sub && h.cam === S.cam) return S.showCam(h.page, false);
+  if (!confirmLeave()) { remember(); return; }
+  Object.assign(S, { tab: h.tab, sub: h.sub, cam: h.cam, camPage: h.page }); render();
+});
 
 /* ---------------------------------------------------------------- "Jag går förbi nu" i headern */
 function setPriority(until) { S.prio = until || 0; tickPriority(); }
@@ -416,36 +450,65 @@ function setEvalPill(on) {
   }, 3000);
 }
 
-function placeSubnav() {
-  const h = $('header.top'); if (!h) return;
-  $('#subnav').style.top = h.offsetHeight + 'px';
-  const sb = $('#saveBar'); if (sb) sb.style.top = (h.offsetHeight + ($('#subnav').hidden ? 0 : $('#subnav').offsetHeight)) + 'px';
+function placeBars() {
+  const h = $('header.top').offsetHeight, sb = $('#saveBar');
+  sb.style.top = h + 'px';
+  $('#setNav').style.top = (h + (sb.hidden ? 0 : sb.offsetHeight)) + 'px';
 }
-window.addEventListener('resize', placeSubnav);
+window.addEventListener('resize', placeBars);
+wideScreen.addEventListener('change', () => { if (S.state?.logged_in && S.tab === 'settings' && !isDirty()) render(); });
+
+/* Raden "← Inställningar" överst på en undersida */
+function setCrumb(label, fn, deep = false) {
+  const c = $('#crumbs'); c.hidden = !label; c.classList.toggle('deep', deep);
+  $('#backBtn').textContent = '← ' + (label || ''); $('#backBtn').onclick = fn;
+}
 
 function render() {
   stopAll();
-  S.dirty = null; S.saveBtn = null;
+  S.dirty = null; S.saveBtn = null; S.showCam = null;
   const st = S.state;
+  const inSettings = !!(st.logged_in && st.setup_done && !st.config_error && S.tab === 'settings');
+  if (inSettings && !S.sub && wideScreen.matches) S.sub = 'cameras';
+  $('#shell').className = 'shell' + (inSettings ? ' settings' : '') + (inSettings && !S.sub ? ' list' : '');
+  $('#setNav').hidden = !inSettings;
+  setCrumb(inSettings && S.sub ? t('Inställningar') : '', () => go('settings', ''));
   $('#nav').hidden = !st.logged_in;
-  $('#subnav').hidden = !(st.logged_in && st.setup_done && S.tab === 'settings');
-  placeSubnav();
+  placeBars();
   $('#who').hidden = !st.logged_in;
   if (st.logged_in) $('#whoName').textContent = st.user;
   updateModePill(st.logged_in ? (S.cfg?.mode || st.mode) : null);
+  if (st.config_error) return renderDamaged();
   if (!st.setup_done) return renderSetup();
   if (!st.logged_in) return renderLogin();
-  $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
-  $$('#subnav button').forEach(b => b.classList.toggle('active', b.dataset.sub === S.sub));
-  if (S.tab === 'settings') return ({ cameras: renderCameras, notifiers: renderNotifiers, watch: renderWatch, modes: renderModes, other: renderSettings })[S.sub]();
+  $$('#nav button').forEach(b => { const on = b.dataset.tab === S.tab; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  if (inSettings) {
+    drawSetNav();
+    if (!S.sub) { main.innerHTML = ''; return; }
+    return ({ cameras: renderCameras, notifiers: renderNotifiers, watch: renderWatch, modes: renderModes }[S.sub] || renderSettings)();
+  }
   ({ events: renderEvents, overview: renderOverview, status: renderStatus, guide: renderGuide })[S.tab]();
 }
 
-$$('#nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
-$$('#subnav button').forEach(b => b.addEventListener('click', () => go('settings', b.dataset.sub)));
+$$('#nav button').forEach(b => b.addEventListener('click', () => (b.dataset.tab === 'settings' && !wideScreen.matches ? go('settings', '') : go(b.dataset.tab))));
 $('#modePill').addEventListener('click', () => go('status'));
 $('#watchPill').addEventListener('click', () => { S.wcam = S.state.watch || S.wcam; go('settings', 'watch'); });
-$('#logoutBtn').addEventListener('click', async () => { await api('/api/logout', { method: 'POST' }); S.state.logged_in = false; render(); });
+$('#logoutBtn').addEventListener('click', async () => {
+  if (!confirmLeave()) return;
+  try { await api('/api/logout', { method: 'POST' }); } catch (e) { if (S.state.logged_in) return toast(t('Kunde inte logga ut: {e}', { e: e.message }), true); }
+  S.state.logged_in = false; render();
+});
+/* http utan kryptering: lösenordet går att läsa på vägen */
+function httpWarning() {
+  return S.state.https ? '' : `<p class="warnbox">⚠ ${t('Sidan är öppnad utan kryptering (http). Lösenordet kan läsas av den som avlyssnar nätet. Använd https om du når SynoArgus utanför hemnätet.')}</p>`;
+}
+function renderDamaged() {
+  main.innerHTML = `<div class="panel auth">${langSwitch()}<h2>${t('SynoArgus är låst')}</h2>
+    <p class="err">${t('Inställningsfilen är skadad och går inte att läsa. Inget skrivs över.')}</p>
+    <p>${t('Gör så här: Öppna mappen data i SynoArgus-mappen på din NAS med File Station. Ersätt config.json med en fungerande kopia, till exempel från Hyper Backup. Starta sedan om SynoArgus i Container Manager.')}</p>
+    <p class="muted small">${t('Har du ingen kopia: flytta undan config.json och config.json.bak och starta om. Då börjar installationen från början.')}</p></div>`;
+}
+
 
 function langSwitch() {
   return `<div class="row" style="justify-content:flex-end;gap:6px"><span class="muted small">${t('Språk')}</span>
@@ -472,6 +535,7 @@ function renderSetup() {
     ${langSwitch()}
     <h2>${t('Välkommen till SynoArgus')}</h2>
     <p class="muted small">${t('Anslut till Surveillance Station. Använd ett eget konto för SynoArgus utan tvåstegsverifiering, med behörighet till Surveillance Station.')}</p>
+    ${httpWarning()}
     <form id="setupForm" class="grid" style="grid-template-columns:1fr">
       <label class="f">${t('NAS-adress')}<input name="url" placeholder="http://192.168.1.10:5000" required></label>
       <label class="f">${t('Användare för Surveillance Station')}<input name="user" autocomplete="off" required></label>
@@ -479,12 +543,12 @@ function renderSetup() {
       <label class="check"><input type="checkbox" name="verify_tls"> ${t('Kontrollera HTTPS-certifikat')}</label>
       <hr style="border:0;border-top:1px solid var(--line);width:100%">
       <p class="small" style="margin:0"><b>${t('Vem får logga in i SynoArgus?')}</b></p>
-      <p class="muted small" style="margin:0">${t('Ange ditt eget DSM-konto. Det blir det enda kontot som får logga in (fler kan läggas till under Inställningar > Övrigt > Inloggning). Lämnar du fältet tomt blir tjänstekontot ovan det enda som får logga in.')}</p>
+      <p class="muted small" style="margin:0">${t('Ange ditt eget DSM-konto. Det blir det enda kontot som får logga in (fler kan läggas till under Inställningar > Inloggning och säkerhet). Lämnar du fältet tomt blir tjänstekontot ovan det enda som får logga in.')}</p>
       <label class="f">${t('Ditt DSM-konto')}<input name="login_user" autocomplete="username"></label>
       <label class="f">${t('Lösenord')}<input name="login_password" type="password" autocomplete="current-password"></label>
       <label class="f">${t('Engångskod (om tvåstegsverifiering)')}<input name="login_otp" inputmode="numeric" autocomplete="one-time-code"></label>
       <button class="btn primary">${t('Anslut och starta')}</button>
-      <p id="setupMsg" class="small"></p>
+      <p id="setupMsg" class="small" role="alert"></p>
     </form>
   </div>`;
   $('#setupForm').addEventListener('submit', async e => {
@@ -518,6 +582,7 @@ function renderLogin() {
     ${langSwitch()}
     <h2>${t('Logga in')}</h2>
     ${fel ? `<p class="err small">${esc(fel)}</p>` : ''}
+    ${httpWarning()}
     ${S.state.unlocked ? `<p class="small err">${t('Upplåst läge: alla DSM-konton kan logga in. Ta bort SYNOARGUS_UNLOCK i docker-compose.yml när du är klar.')}</p>` : ''}
     ${S.state.sso ? `<p><a class="btn primary" style="display:block;text-align:center;text-decoration:none;padding:10px" href="/auth/sso">${t('Logga in med Synology SSO')}</a></p>` : ''}
     ${S.state.dsm_login ? `
@@ -527,7 +592,7 @@ function renderLogin() {
       <label class="f">${t('Lösenord')}<input name="password" type="password" autocomplete="current-password" required></label>
       <label class="f" id="otpRow" hidden>${t('Engångskod')}<input name="otp" inputmode="numeric" autocomplete="one-time-code"></label>
       <button class="btn ${S.state.sso ? '' : 'primary'}">${t('Logga in')}</button>
-      <p id="loginMsg" class="small err"></p>
+      <p id="loginMsg" class="small err" role="alert"></p>
     </form>` : ''}
   </div>`;
   const form = $('#loginForm');
@@ -553,7 +618,7 @@ async function renderEvents() {
   <div class="row" style="justify-content:space-between;margin-bottom:12px">
     <h2 style="margin:0">${t('Händelser')}</h2>
     <div class="row">
-      <select id="evCam" style="width:auto"><option value="">${t('Alla kameror')}</option>${cams.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+      <select id="evCam" style="width:auto" aria-label="${t('Kamera')}"><option value="">${t('Alla kameror')}</option>${cams.map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <label class="check small"><input type="checkbox" id="evAll"> ${t('Visa även utan larm')}</label>
     </div>
   </div>
@@ -568,7 +633,7 @@ async function renderEvents() {
     if (reset && !events.length) $('#evList').innerHTML = `<p class="muted">${t('Inga händelser ännu. När Surveillance Station larmar och AI:n hittar något hamnar det här.')}</p>`;
     $('#evList').insertAdjacentHTML('beforeend', events.map(ev => `
       <div class="ev">
-        ${ev.image ? `<img loading="lazy" src="/captures/${esc(ev.image)}" alt="">` : ''}
+        ${ev.image ? `<img loading="lazy" src="/captures/${esc(ev.image)}" role="button" tabindex="0" alt="${esc(t('Förstora bilden från {c}', { c: ev.camera }))}">` : ''}
         <div class="meta">
           <div class="row" style="justify-content:space-between"><strong>${esc(ev.camera)}</strong><span class="muted">${fmtTime(ev.ts)}</span></div>
           <div>${ev.alarm ? ev.types.map(x => `<span class="tag">${esc(tname(x))}</span>`).join(' ') : ev.meta?.skipped ? `<span class="tag">⏸ ${t('Hoppades över – utvärdering av modeller pågick')}</span>` : `<span class="muted">${t('Inget av intresse')}</span>`}</div>
@@ -591,12 +656,17 @@ async function renderEvents() {
 function renderCameras() {
   const cams = S.cfg.cameras || {};
   const names = Object.keys(cams);
-  if (!S.cam || !cams[S.cam]) S.cam = names[0] || null;
+  if (!S.cam || !cams[S.cam]) { S.cam = names[0] || null; S.camPage = ''; }
+  try { history.replaceState(here(), ''); } catch (e) { /* */ }       // nu är kameran känd
   main.innerHTML = `
+  <div id="camHead">
+  ${S.notice ? `<div class="warnbox row" role="status"><span style="flex:1">⚠ ${esc(S.notice)}</span><button class="btn" id="noticeOk">${t('Stäng')}</button></div>` : ''}
   <div class="row" style="justify-content:space-between"><h2>${t('Kameror')}</h2><button class="btn" id="fetchCams">${t('Hämta från Surveillance Station')}</button></div>
   <div class="camlist">${names.map(n => `<button class="chip ${n === S.cam ? 'on' : ''}" data-cam="${esc(n)}">${esc(n)}${cams[n].enabled ? '' : ` (${t('av')})`}</button>`).join('') || `<span class="muted">${t('Inga kameror. Hämta dem från Surveillance Station.')}</span>`}</div>
+  </div>
   <div id="camEdit"></div>`;
-  $$('.camlist .chip').forEach(b => b.onclick = () => { if (b.dataset.cam === S.cam || !confirmLeave()) return; S.cam = b.dataset.cam; render(); });
+  if ($('#noticeOk')) $('#noticeOk').onclick = () => { S.notice = ''; $('#noticeOk').parentElement.remove(); };
+  $$('.camlist .chip').forEach(b => b.onclick = () => { if (b.dataset.cam === S.cam || !confirmLeave()) return; S.cam = b.dataset.cam; S.camPage = ''; remember(); render(); });
   $('#fetchCams').onclick = async () => {
     try {
       const { cameras } = await api('/api/ss/cameras');
@@ -612,6 +682,7 @@ function renderCameras() {
   if (S.cam) renderCamEditor(JSON.parse(JSON.stringify(cams[S.cam])));
 }
 
+const CAM_PAGES = { events: ['bell', 'Vad ger en händelse?'], zones: ['zone', 'Zoner och område'], test: ['play', 'Testa'], motion: ['motion', 'Rörelse'], calib: ['tune', 'Kalibrering'], link: ['link', 'Koppling'] };
 function renderCamEditor(cam) {
   const d = S.cfg.defaults;
   const enc = encodeURIComponent(cam.name);
@@ -619,20 +690,29 @@ function renderCamEditor(cam) {
   const common = S.types.common;
   const others = S.types.all.filter(x => !common.includes(x));
   const el = $('#camEdit');
+  const title = p => `<h2 tabindex="-1">${t(CAM_PAGES[p][1])} <span class="muted small">${esc(cam.name)}</span></h2>`;
   el.innerHTML = `
+  <section data-page="">
+    <label class="panel switchrow"><span><b>${t('Kameran är på')}</b><span class="muted small">${t('Av = SynoArgus analyserar inte kameran och larmar inte.')}</span></span><input type="checkbox" role="switch" class="switch" id="cEnabled" ${cam.enabled ? 'checked' : ''}></label>
+    <div class="menu" id="camMenu"></div>
+    <p><button class="btn danger" id="delCam">${t('Ta bort kameran')}</button></p>
+  </section>
+  <section data-page="link" hidden>${title('link')}
   <div class="panel">
-    <div class="row" style="justify-content:space-between"><h3>${esc(cam.name)}</h3><label class="check"><input type="checkbox" id="cEnabled" ${cam.enabled ? 'checked' : ''}> ${t('Aktiv')}</label></div>
     <p class="muted small" style="margin:0 0 4px">${t('Adress till Action Rule i Surveillance Station (Webhook, metod GET):')}</p>
     ${copyRow('trigUrl', url)}
     <div id="arBox" class="arbox small muted">${t('Kontrollerar regler i Surveillance Station…')}</div>
   </div>
+  <div class="panel"><label class="f">${t('Videoström för Översikt (valfri)')}<input type="text" id="cStream" autocomplete="off" spellcheck="false" value="${esc(cam.stream_url || '')}" placeholder="${t('Tom = strömmen från Surveillance Station')}"></label>
+    <p class="hint-box" style="margin:8px 0 0">${t('Behövs bara om Översikt inte visar kameran. Till exempel rtsp://användare:lösenord@192.168.1.20:554/stream1. Adressen tas bort ur exporten utan hemligheter.')}</p></div>
+  </section>
+  <section data-page="events" hidden>${title('events')}
   <div class="panel">
-    <h3>${t('Vad ska registreras som händelse?')}</h3>
     <div class="muted small" style="margin-bottom:4px">${t('Aktiv i läge (inga valda = alla)')}</div>
     <div class="chips" id="cModes" style="margin-bottom:12px">${modeList().map(m => `<button class="chip ${(cam.modes || []).includes(m.id) ? 'on' : ''}" data-m="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>
     <div class="muted small" style="margin-bottom:4px">${t('Typer')}</div>
     <div class="chips" id="cTypes">${common.map(x => `<button class="chip ${cam.types.includes(x) ? 'on' : ''}" data-t="${x}">${esc(tname(x))}</button>`).join('')}</div>
-    <div class="row" style="margin-top:8px"><select id="cOther" style="width:auto"><option value="">${t('Lägg till annan typ…')}</option>${typeOptions(others)}</select>
+    <div class="row" style="margin-top:8px"><select id="cOther" style="width:auto" aria-label="${t('Lägg till annan typ…')}"><option value="">${t('Lägg till annan typ…')}</option>${typeOptions(others)}</select>
       <span id="cOtherList"></span></div>
     <details class="more" id="cMore" ${moreOpen() ? 'open' : ''}><summary>${t('Ytterligare inställningar')}</summary>
     <div class="grid" style="margin-top:10px">
@@ -641,23 +721,22 @@ function renderCamEditor(cam) {
       <label class="f">${t('Minsta höjd (px)')}<input type="number" id="cMinH" min="0" value="${cam.min_height ?? ''}" placeholder="${d.min_height}"></label>
       <label class="f">${t('Tyst efter larm (s)')}<input type="number" id="cCool" min="0" value="${cam.cooldown_s ?? ''}" placeholder="${d.cooldown_s}"></label>
       <label class="f">${t('Minsta tid mellan analyser (s)')}<input type="number" id="cDelay" min="0" value="${cam.delay_s ?? ''}" placeholder="${d.delay_s}"></label>
-      <label class="f">${t('Antal bilder vid rörelse')}<input type="number" id="cMax" min="1" max="10" value="${cam.max_snapshots ?? ''}" placeholder="${d.max_snapshots}"></label>
+      <label class="f">${t('Antal bilder vid rörelse')}<input type="number" id="cMax" min="1" max="5" value="${cam.max_snapshots ?? ''}" placeholder="${d.max_snapshots}"></label>
       <label class="f">${t('Vänta innan första bild (ms)')}<input type="number" id="cWait" min="0" step="100" value="${cam.wait_ms || 0}"></label>
-      <label class="f" style="grid-column:1/-1">${t('Videoström för Översikt (valfri)')}<input type="text" id="cStream" autocomplete="off" spellcheck="false" value="${esc(cam.stream_url || '')}" placeholder="${t('Tom = strömmen från Surveillance Station')}"></label>
-      <p class="hint-box">${t('Behövs bara om Översikt inte visar kameran. Till exempel rtsp://användare:lösenord@192.168.1.20:554/stream1. Adressen tas bort ur exporten utan hemligheter.')}</p>
     </div></details>
-  </div>
+  </div></section>
+  <section data-page="zones" hidden>${title('zones')}
   <div class="panel">
-    <div class="row" style="justify-content:space-between"><h3>${t('Zoner och analysområde')}</h3><button class="btn" id="loadSnap">${t('Hämta bild')}</button></div>
+    <div class="row" style="margin-bottom:10px"><button class="btn" id="loadSnap">${t('Hämta bild')}</button></div>
     <p class="muted small" style="margin-top:0">${t('Dra en ruta i bilden. Träffar i en zon larmar inte. "Helt inom" ignorerar bara föremål som ligger helt i zonen, "Berör" ignorerar allt som rör vid den.')}</p>
     <p class="muted small" style="margin-top:0">${t('Analysområde (valfritt): AI:n tittar bara inom den blå rutan, men i full upplösning. Då syns små personer långt bort mycket bättre, eftersom hela bilden annars krymps till modellens storlek (t.ex. 640 px). Fungerar bäst med Bildkvalitet Hög.')}</p>
     <div class="chips" id="drawMode" style="margin-bottom:8px"><button type="button" data-dm="zone" class="chip on">${t('Rita zon')}</button><button type="button" data-dm="area" class="chip">${t('Rita analysområde')}</button></div>
     <div class="zonebox" id="zoneBox" hidden><img id="snapImg" alt=""><canvas id="zoneCanvas"></canvas></div>
     <div class="zones-list" id="zonesList"></div>
-  </div>
+  </div></section>
+  <section data-page="test" hidden>${title('test')}
   <div class="panel">
-    <div class="row" style="justify-content:space-between"><h3>${t('Testa')}</h3>
-      <div class="row"><button class="btn" id="testCam">${t('Ta bild och analysera')}</button><button class="btn" id="liveBtn">▶ ${t('Live')}</button></div></div>
+    <div class="row" style="margin-bottom:10px"><button class="btn" id="testCam">${t('Ta bild och analysera')}</button><button class="btn" id="liveBtn">▶ ${t('Live')}</button></div>
     <p class="muted small" style="margin-top:0">${t('Kör AI:n med inställningarna ovan (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.')}</p>
     <div id="liveBox" class="livebox" hidden>
       <img id="liveImg" alt="">
@@ -669,25 +748,43 @@ function renderCamEditor(cam) {
         <button class="btn" id="liveStop">■ ${t('Stoppa')}</button>
       </div>
     </div>
-    <div id="testOut"></div>
-  </div>
+    <div id="testOut" aria-live="polite"></div>
+  </div></section>
+  <section data-page="motion" hidden>${title('motion')}
   <div class="panel" id="mdPanel">
     <h3>${t('Rörelsedetektering i Surveillance Station')}</h3>
     <p class="muted small" style="margin-top:0">${t('Justera känslighet och tröskel, gå framför kameran och se direkt hur ofta Surveillance Station reagerar och anropar SynoArgus. Högre känslighet och lägre tröskel = reagerar lättare.')}</p>
     <div id="mdValues" class="muted small">${t('Hämtar värden…')}</div>
     <h3 style="margin-top:16px">${t('Rörelsemätare')}</h3>
-    <p class="muted small" style="margin-top:0">${t('Kräver en Action Rule för kameran (se adressen överst).')}</p>
+    <p class="muted small" style="margin-top:0">${t('Kräver en regel för kameran i Surveillance Station (se Koppling).')}</p>
     <div class="meter">
       <div class="meter-count"><span id="mCount">–</span><small>${t('Reaktioner senaste minuten')}</small></div>
       <button class="btn" id="mToggle">${t('Starta mätning')}</button>
     </div>
     <div id="mList" class="small"></div>
-  </div>
-  <div class="panel" id="calPanel"><h3>${t('Kalibrering')} <span class="tag">${t('experimentell')}</span></h3><div id="calBody" class="muted small">${t('Hämtar…')}</div></div>
-  <div class="row"><button class="btn primary save-orig" id="saveCam">${t('Spara')}</button><button class="btn danger" id="delCam">${t('Ta bort kameran')}</button></div>`;
+  </div></section>
+  <section data-page="calib" hidden>${title('calib')}
+  <div class="panel" id="calPanel"><p style="margin:0 0 8px"><span class="tag">${t('experimentell')}</span></p><div id="calBody" class="muted small">${t('Hämtar…')}</div></div></section>
+  <button class="btn primary save-orig" id="saveCam">${t('Spara')}</button>`;
+
+  // ---- listan med delar: varje rad visar läget
+  const info = { ar: null, md: null, cal: null };
+  const drawMenu = () => {
+    if (!$('#camMenu')) return;
+    const names = cam.types.map(tname), ms = modeList().filter(m => (cam.modes || []).includes(m.id)).map(m => m.name);
+    const nz = cam.zones.length, wait = { text: t('Hämtar…') };
+    const st = {
+      events: names.length ? { text: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') + ' · ' + (ms.length ? ms.join(', ') : t('alla lägen')) } : { bad: t('Inga typer valda – kameran larmar aldrig') },
+      zones: { text: [nz ? t(nz === 1 ? '1 zon' : '{n} zoner', { n: nz }) : t('Inga zoner'), cam.area ? t('analysområde ritat') : t('hela bilden analyseras')].join(' · ') },
+      test: { text: t('Ta en bild eller visa live') },
+      motion: info.md || wait, calib: info.cal || wait, link: info.ar || wait,
+    };
+    $('#camMenu').innerHTML = Object.entries(CAM_PAGES).map(([id, [icon, name]]) => menuRow(id, icon, t(name), st[id])).join('');
+  };
+  $('#camMenu').onclick = e => { const b = e.target.closest('[data-go]'); if (b) showPage(b.dataset.go); };
 
   const toggleType = x => { cam.types = cam.types.includes(x) ? cam.types.filter(y => y !== x) : [...cam.types, x]; };
-  const drawOther = () => { $('#cOtherList').innerHTML = cam.types.filter(x => !common.includes(x)).map(x => `<button class="chip on" data-t="${x}">${esc(tname(x))} ✕</button>`).join(' '); };
+  const drawOther = () => { $('#cOtherList').innerHTML = cam.types.filter(x => !common.includes(x)).map(x => `<button class="chip on" data-rm data-t="${x}" aria-label="${esc(t('Ta bort') + ' ' + tname(x))}">${esc(tname(x))} ✕</button>`).join(' '); };
   drawOther();
   $('#cTypes').onclick = e => { const x = e.target.dataset.t; if (!x) return; toggleType(x); e.target.classList.toggle('on'); };
   $('#cOther').onchange = e => { const x = e.target.value; if (x && !cam.types.includes(x)) { cam.types.push(x); drawOther(); } e.target.value = ''; };
@@ -733,7 +830,7 @@ function renderCamEditor(cam) {
   const listZones = () => {
     $('#zonesList').innerHTML = cam.zones.map((z, i) => `
       <div class="row small"><b>${t('Zon {n}', { n: i + 1 })}</b>
-        <select data-i="${i}" class="zMode" style="width:auto"><option value="contains" ${z.mode !== 'intersect' ? 'selected' : ''}>${t('Helt inom')}</option><option value="intersect" ${z.mode === 'intersect' ? 'selected' : ''}>${t('Berör')}</option></select>
+        <select data-i="${i}" class="zMode" style="width:auto" aria-label="${t('Zon {n}', { n: i + 1 })}"><option value="contains" ${z.mode !== 'intersect' ? 'selected' : ''}>${t('Helt inom')}</option><option value="intersect" ${z.mode === 'intersect' ? 'selected' : ''}>${t('Berör')}</option></select>
         <button class="link" data-del="${i}">${t('Ta bort')}</button></div>`).join('') || `<span class="muted small">${t('Inga zoner.')}</span>`;
     $('#zonesList').insertAdjacentHTML('beforeend', cam.area ? `<div class="row small"><b style="color:#50a0ff">${t('Analysområde')}</b>
         <span class="muted">${Math.round((cam.area.x2 - cam.area.x1) * 100)} × ${Math.round((cam.area.y2 - cam.area.y1) * 100)} % ${t('av bilden')}</span>
@@ -775,7 +872,7 @@ function renderCamEditor(cam) {
       const why = { 'typ': t('fel typ'), 'säkerhet': t('för låg säkerhet'), 'storlek': t('för liten'), 'zon': t('i zon') };
       $('#testOut').innerHTML = `
         <p><b class="${r.alarm ? 'okc' : ''}">${r.alarm ? t('Skulle larma') : t('Skulle inte larma')}</b> <span class="muted small">· ${t('AI {ms} ms · bild {w}×{h}', { ms: r.ms, w: r.width, h: r.height })}</span></p>
-        <img src="${r.image}" style="max-width:100%;border-radius:8px" alt="">
+        <img src="${r.image}" style="max-width:100%;border-radius:8px" alt="${esc(t('Analyserad bild'))}">
         ${r.detections.length ? `<table><tr><th>${t('Typ')}</th><th>${t('Säkerhet')}</th><th>${t('Storlek')}</th><th></th></tr>${r.detections.map(x => `
           <tr><td>${esc(tname(x.label))}</td><td>${x.confidence} %</td><td>${x.x2 - x.x1}×${x.y2 - x.y1}</td><td>${x.valid ? `<span class="tag ok">${t('larm')}</span>` : `<span class="tag">${why[x.reason] || x.reason}</span>`}</td></tr>`).join('')}</table>` : `<p class="muted small">${t('AI:n hittade inget.')}</p>`}`;
     } catch (e) { $('#testOut').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
@@ -821,9 +918,10 @@ function renderCamEditor(cam) {
     box.className = 'arbox small muted'; box.textContent = t('Kontrollerar regler i Surveillance Station…');
     let r;
     try { r = await api(`/api/cameras/${enc}/actionrule`); }
-    catch (e) { box.innerHTML = `<span class="err">${esc(t('Kunde inte läsa reglerna: {e}', { e: e.message }))}</span>`; return; }
+    catch (e) { box.innerHTML = `<span class="err">${esc(t('Kunde inte läsa reglerna: {e}', { e: e.message }))}</span>`; info.ar = { bad: t('Kunde inte läsas') }; drawMenu(); return; }
     const storedTxt = r.stored ? t('Regeln {n} skapades {d}', { n: esc(r.stored.name), d: fmtTime(r.stored.created) }) : '';
     if (r.error) {
+      info.ar = { bad: t('Kunde inte läsas') }; drawMenu();
       box.className = 'arbox small';
       box.innerHTML = (storedTxt ? `<span>${storedTxt}${r.stored.confirmed ? '' : ' – ' + t('men kan inte bekräftas.')}</span><br>` : '') + `<span class="err">${esc(r.error)}</span>`;
       return;
@@ -843,6 +941,9 @@ function renderCamEditor(cam) {
     else if (good.length) html = `<span class="okc">✓ ${t('Regel finns i Surveillance Station: {n}', { n: esc(good.map(x => x.name).join(', ')) })}</span>${good.map(st).join('')}`;
     else if (oldUrl.length) html = `<span class="err">${t('Regeln {n} pekar på en gammal adress.', { n: esc(oldUrl.map(x => x.name).join(', ')) })}</span> <button class="btn" id="arUpdate">${t('Uppdatera adressen')}</button>`;
     else html = `<span>${t('Ingen regel för kameran i Surveillance Station.')}</span> <button class="btn" id="arCreate">${t('Skapa regel')}</button>`;
+    info.ar = badEvt.length || badHome.length ? { bad: t('Regeln behöver rättas') } : good.length ? { text: t('Regel finns i Surveillance Station') }
+      : oldUrl.length ? { bad: t('Regeln pekar på en gammal adress') } : { bad: t('Ingen regel – kameran larmar inte') };
+    drawMenu();
     box.className = 'arbox small'; box.innerHTML = html + raw;
     const run = async (action, btn) => {
       btn.disabled = true;
@@ -862,12 +963,14 @@ function renderCamEditor(cam) {
   // ---- rörelsedetektering i SS
   const md = { s: null, th: null, min: 1, max: 99 };
   const drawMd = (msg) => {
+    info.md = msg ? { text: t('Sköts av kameran själv') } : { text: t('Känslighet {s} · tröskel {t}', { s: md.s, t: md.th }) };
+    drawMenu();
     if (msg) { $('#mdValues').innerHTML = msg; return; }
     $('#mdValues').className = '';
     $('#mdValues').innerHTML = `
       <div class="steppers">
-        <div class="stepper"><span>${t('Känslighet (Sensitivity)')}</span><div><button class="btn" data-md="s" data-d="-5">−</button><b id="mdS">${md.s}</b><button class="btn" data-md="s" data-d="5">+</button></div></div>
-        <div class="stepper"><span>${t('Tröskel (Threshold)')}</span><div><button class="btn" data-md="th" data-d="-5">−</button><b id="mdT">${md.th}</b><button class="btn" data-md="th" data-d="5">+</button></div></div>
+        <div class="stepper"><span>${t('Känslighet (Sensitivity)')}</span><div><button class="btn" data-md="s" data-d="-5" aria-label="${t('Lägre känslighet')}">−</button><b id="mdS">${md.s}</b><button class="btn" data-md="s" data-d="5" aria-label="${t('Högre känslighet')}">+</button></div></div>
+        <div class="stepper"><span>${t('Tröskel (Threshold)')}</span><div><button class="btn" data-md="th" data-d="-5" aria-label="${t('Lägre tröskel')}">−</button><b id="mdT">${md.th}</b><button class="btn" data-md="th" data-d="5" aria-label="${t('Högre tröskel')}">+</button></div></div>
       </div>
       <div class="row" style="margin-top:10px"><button class="btn primary" id="mdSave">${t('Spara till Surveillance Station')}</button><button class="btn" id="mdReload">${t('Läs om')}</button></div>`;
     $$('[data-md]').forEach(b => b.onclick = () => {
@@ -886,7 +989,7 @@ function renderCamEditor(cam) {
       const r = await api(`/api/cameras/${enc}/motion`);
       if (!r.supported || r.ss_cap === false || typeof r.sensitivity !== 'number') return drawMd(`<span class="muted">${t('Surveillance Station gav inga värden för den här kameran. Rörelsedetekteringen sköts kanske av kameran själv (välj "By Surveillance Station" i kamerans inställningar).')}</span>`);
       md.s = r.sensitivity; md.th = r.threshold; md.min = r.min ?? 1; md.max = r.max ?? 99; drawMd();
-    } catch (e) { drawMd(`<span class="err">${esc(t('Kunde inte läsa värdena: {e}', { e: e.message }))}</span>`); }
+    } catch (e) { drawMd(`<span class="err">${esc(t('Kunde inte läsa värdena: {e}', { e: e.message }))}</span>`); info.md = { bad: t('Kunde inte läsas') }; drawMenu(); }
   };
   loadMd();
 
@@ -899,8 +1002,10 @@ function renderCamEditor(cam) {
     const body = $('#calBody'); if (!body) return;
     let r, active;
     try { ({ run: r, active } = await api(`/api/cameras/${enc}/calibration`)); }
-    catch (e) { body.innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+    catch (e) { body.innerHTML = `<span class="err">${esc(e.message)}</span>`; info.cal = { bad: t('Kunde inte läsas') }; drawMenu(); return; }
     if (!$('#calBody')) return;
+    info.cal = { text: !r ? (active && active !== cam.name ? t('Pågår på {cam}', { cam: active }) : t('Inte gjord')) : r.status === 'running' ? t('Pågår till {d}', { d: fmtTime(r.ends) }) : r.applied ? t('Använt {d}', { d: fmtTime(r.applied.ts) }) : t('Klar – se förslaget') };
+    drawMenu();
     body.className = 'small';
     body.innerHTML = calHtml(r, active, cam.name);
     if (r?.walk) setPriority(r.walk.until);
@@ -950,6 +1055,21 @@ function renderCamEditor(cam) {
     })();
   };
 
+  // ---- byt sida: allt ligger kvar, så osparade ändringar följer med mellan sidorna
+  const showPage = (p, push = true) => {
+    if (!CAM_PAGES[p]) p = '';
+    S.camPage = p;
+    $$('section[data-page]', el).forEach(x => { x.hidden = x.dataset.page !== p; });
+    $('#camHead').hidden = !!p;
+    if (p) setCrumb(cam.name, () => showPage(''), true); else { setCrumb(t('Inställningar'), () => go('settings', '')); drawMenu(); }
+    if (p !== 'test') stopLive();
+    if (p !== 'motion') stopMeter();
+    if (p === 'zones') { if (!img.src && (cam.zones.length || cam.area)) $('#loadSnap').click(); else drawZones(); }
+    if (push) { remember(); window.scrollTo(0, 0); const h = p && $(`section[data-page="${p}"] h2`, el); if (h) h.focus({ preventScroll: true }); }
+  };
+  S.showCam = showPage;
+  showPage(S.camPage, false);
+
   let snap = JSON.stringify(collect());
   S.dirty = () => !!$('#saveCam') && JSON.stringify(collect()) !== snap; S.saveBtn = '#saveCam';
   $('#saveCam').onclick = async () => {
@@ -958,8 +1078,13 @@ function renderCamEditor(cam) {
   };
   $('#delCam').onclick = async () => {
     if (!confirm(t('Ta bort {name} från SynoArgus? (Kameran i Surveillance Station påverkas inte.)', { name: cam.name }))) return;
-    S.dirty = null;
-    await api('/api/cameras/' + enc, { method: 'DELETE' }); await loadConfig(); S.cam = null; render();
+    try {
+      const r = await api('/api/cameras/' + enc, { method: 'DELETE' });
+      S.dirty = null; S.notice = [
+        r.notifiers?.length ? t('Notifieringar som pekar på {c}: {n}. Ändra eller ta bort dem.', { c: cam.name, n: r.notifiers.join(', ') }) : '',
+        r.rule ? t('Regeln för {c} finns kvar i Surveillance Station. Ta bort den där, under Action Rule.', { c: cam.name }) : ''].filter(Boolean).join(' ');
+      await loadConfig(); S.cam = null; S.camPage = ''; render();
+    } catch (e) { toast(t('Kunde inte ta bort kameran: {e}', { e: e.message }), true); }
   };
 }
 
@@ -1015,7 +1140,7 @@ function calHtml(r, active, camName) {
   const startRow = busy
     ? `<p class="warnbox">⚠ ${esc(t('En kalibrering pågår redan på {cam}. Stoppa den eller vänta tills den är klar.', { cam: active }))}</p>
        <div class="row"><button class="btn primary" disabled>${t('Starta kalibrering')}</button></div>`
-    : `<div class="row"><select id="calHours" style="width:auto">${[12, 24, 48, 72].map(h => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${h} h</option>`).join('')}</select>
+    : `<div class="row"><select id="calHours" style="width:auto" aria-label="${t('Kalibreringens längd')}">${[12, 24, 48, 72].map(h => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${h} h</option>`).join('')}</select>
       <button class="btn primary" data-cal="start">${t('Starta kalibrering')}</button></div>`;
   if (!r) return `
     <p class="muted" style="margin-top:0">${t('SynoArgus mäter under en period hur kameran beter sig och föreslår känslighet och tröskel. Var 30:e sekund tas två bilder med en sekunds mellanrum: SynoArgus mäter själv hur mycket som ändras i detekteringsområdet, och AI:n avgör om något av intresse syns. Varje reaktion från Surveillance Station loggas också. Inga bilder sparas, bara statistik. Larm fungerar som vanligt under tiden.')}</p>
@@ -1080,7 +1205,7 @@ const KIND_NAMES = { pushbullet: 'Pushbullet', webhook: 'Webhook', mqtt: 'MQTT',
 const KIND_DEFAULTS = {
   pushbullet: { api_key: '', device_iden: '', send_image: true, title: '', body: '' },
   webhook: { url: '', method: 'POST', auth: 'none', username: '', password: '', token: '', send_image: false, verify_tls: true },
-  mqtt: { host: '', port: 1883, username: '', password: '', base_topic: 'synoargus', send_image: false, retain: false, qos: 0 },
+  mqtt: { host: '', port: 1883, tls: false, verify_tls: true, username: '', password: '', base_topic: 'synoargus', send_image: false, retain: false, qos: 0 },
   email: { host: '', port: 587, security: 'starttls', username: '', password: '', from_addr: '', to: '', subject: '', body: '', send_image: true },
   telegram: { bot_token: '', chat_id: '', text: '', send_image: true, silent: false },
   ntfy: { server: 'https://ntfy.sh', topic: '', auth: 'none', token: '', username: '', password: '', title: '', body: '', priority: 3, tags: '', send_image: true },
@@ -1099,7 +1224,7 @@ function drawNotifiers() {
   const types = [...new Set([...S.types.common, ...Object.values(S.cfg.cameras || {}).flatMap(c => c.types)])];
   main.innerHTML = `
   <div class="row" style="justify-content:space-between"><h2>${t('Notifiering')}</h2>
-    <div class="row"><select id="newKind" style="width:auto">${Object.entries(KIND_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="btn" id="addN">${t('Lägg till')}</button></div></div>
+    <div class="row"><select id="newKind" style="width:auto" aria-label="${t('Typ av notifiering')}">${Object.entries(KIND_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button class="btn" id="addN">${t('Lägg till')}</button></div></div>
   ${NOTI.length ? '' : `<p class="muted">${t('Inga notifieringar ännu.')}</p>`}
   ${NOTI.map((n, i) => `
   <div class="panel" data-i="${i}">
@@ -1141,6 +1266,7 @@ function drawNotifiers() {
     p.addEventListener('change', e => {
       const k = e.target.dataset.k;
       if (k === 'priority') n.priority = Number(e.target.value);
+      if (k === 'tls') { n.tls = e.target.checked; if (n.tls && n.port === 1883) n.port = 8883; else if (!n.tls && n.port === 8883) n.port = 1883; drawNotifiers(); }
       if (k === 'auth' || k === 'method' || k === 'security' || k === 'deliver') { n[k] = e.target.value; drawNotifiers(); }
     });
     p.addEventListener('focusin', e => { if (e.target.matches('input[type=text][data-k]') && e.target.dataset.k !== 'name') p._last = e.target; });
@@ -1207,6 +1333,8 @@ function fieldsFor(n) {
     ${inp('port', t('Port'), 'number')}
     ${inp('username', t('Användarnamn'))}
     ${inp('password', t('Lösenord'), 'password', 'autocomplete="new-password"')}
+    ${chk('tls', t('Kryptera anslutningen (TLS)'))}
+    ${n.tls ? chk('verify_tls', t('Kontrollera certifikatet')) : ''}
     ${inp('base_topic', t('Bas-topic'))}
     ${hint(t('Publiceras på <code>{t}/&lt;kamera&gt;/notification</code> som JSON.', { t: esc(n.base_topic || 'synoargus') }))}
     ${chk('send_image', t('Skicka bild (base64 i fältet "image")'))}
@@ -1257,191 +1385,7 @@ function modelHint(name) {
   if (/(\dl$|_l$|\dx$|_x$)/.test(n)) return t('mycket tung för en NAS');
   return t('egen modell');
 }
-function renderSettings() {
-  const c = S.cfg; const sso = c.auth.sso;
-  const cams = Object.keys(c.cameras || {});
-  let zones = [];
-  try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = ['UTC', 'Europe/Stockholm', 'Europe/London', 'America/New_York']; }
-  if (!zones.includes('UTC')) zones = ['UTC', ...zones];
-  const curTz = c.timezone || 'UTC';
-  if (!zones.includes(curTz)) zones = [curTz, ...zones];
-  let myTz = ''; try { myTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* */ }
-  // lista grupperad per världsdel; webbläsarens tidszon överst
-  const tzGroups = {};
-  zones.forEach(z => { const g = z.includes('/') ? z.split('/')[0] : 'UTC'; (tzGroups[g] = tzGroups[g] || []).push(z); });
-  const tzOpt = z => `<option value="${esc(z)}" ${z === curTz ? 'selected' : ''}>${esc(z.replace(/_/g, ' '))}</option>`;
-  const tzSelect = (myTz && zones.includes(myTz) ? `<optgroup label="${esc(t('Den här webbläsarens tidszon'))}"><option value="${esc(myTz)}" ${myTz === curTz ? 'selected' : ''}>${esc(myTz.replace(/_/g, ' '))}</option></optgroup>` : '')
-    + Object.keys(tzGroups).sort().map(g => `<optgroup label="${esc(g)}">${tzGroups[g].filter(z => z !== myTz).map(tzOpt).join('')}</optgroup>`).join('');
-  const models = S.models.length ? S.models : [{ name: c.detector.model, source: 'builtin' }];
-  main.innerHTML = `
-  <h2>${t('Övrigt')}</h2>
-  <form id="setForm">
-  <div class="panel"><h3>${t('Språk och tidszon')}</h3><div class="grid">
-    <label class="f">${t('Språk')}<select name="language"><option value="sv" ${S.lang === 'sv' ? 'selected' : ''}>Svenska</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></label>
-    <label class="f">${t('Tidszon')}<select name="timezone">${tzSelect}</select><span class="hint">${t('Används för klockslag i larm och filnamn.')}</span></label>
-  </div></div>
-
-  <div class="panel"><h3>Surveillance Station</h3><div class="grid">
-    <label class="f">${t('NAS-adress')}<input name="syn.url" value="${esc(c.synology.url)}"></label>
-    <label class="f">${t('Användare')}<input name="syn.user" value="${esc(c.synology.user)}" autocomplete="off"></label>
-    <label class="f">${t('Lösenord')}<input name="syn.password" type="password" value="${esc(c.synology.password)}" autocomplete="new-password"></label>
-    <label class="f">${t('Bildkvalitet')}<select name="syn.quality">${[['high', t('Hög')], ['balanced', t('Balanserad')], ['low', t('Låg bandbredd')]].map(([v, l]) => `<option value="${v}" ${c.synology.quality === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">${t('Motsvarar strömprofilerna i Surveillance Station. Hög (huvudströmmen) ger AI:n flest pixlar och rekommenderas; Balanserad och Låg kan vara kamerans mindre extraström, där personer långt bort blir för små.')}</span></label>
-    <label class="check"><input type="checkbox" name="syn.verify_tls" ${c.synology.verify_tls ? 'checked' : ''}> ${t('Kontrollera HTTPS-certifikat')}</label>
-    <label class="check"><input type="checkbox" name="syn.notify_login" ${c.synology.notify_login !== false ? 'checked' : ''}> ${t('Skicka notis om SynoArgus inte kan logga in')}<span class="hint">${t('Till alla aktiva notifieringar, och en till när det fungerar igen.')}</span></label>
-  </div></div>
-
-  <div class="panel"><h3>${t('AI')}</h3><div class="grid">
-    <label class="f">${t('Modell')}<select name="det.model">${models.map(m => `<option value="${esc(m.name)}" ${c.detector.model === m.name ? 'selected' : ''}>${esc(m.name)} – ${modelHint(m.name)} (${m.source === 'user' ? t('egen') : t('inbyggd')})</option>`).join('')}</select><span class="hint">${t('Jämför modellerna med Utvärdera modeller nedan – under 1 s per bild är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se README.')}</span></label>
-    <label class="f">${t('Beräkning')}<select name="det.device">${[['AUTO', t('Automatiskt (grafikkrets om den finns)')], ['GPU', t('Grafikkrets')], ['CPU', t('Processor')]].map(([v, l]) => `<option value="${v}" ${c.detector.device === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <p class="muted small" id="modelHint" hidden style="grid-column:1/-1;margin:0">⏳ ${t('Laddar modell… (första gången kan ta upp till en minut)')}</p>
-  </div>
-  <div class="evalbox">
-    <h4>${t('Utvärdera modeller')}</h4>
-    <p class="hint">${t('Tar en bild från kameran och låter varje installerad modell analysera den med kamerans inställningar. Larm och bevakning pausas medan det pågår. Utvärdera gärna under olika ljusförhållanden.')}</p>
-    <div class="row">
-      <select id="evCam" data-nosave style="width:auto">${Object.keys(c.cameras || {}).map(n => `<option>${esc(n)}</option>`).join('')}</select>
-      <label class="check"><input type="checkbox" id="evBoth" data-nosave> ${t('Jämför processor och grafikkrets')}</label>
-      <button type="button" class="btn" id="evStart" ${Object.keys(c.cameras || {}).length ? '' : 'disabled'}>🔬 ${t('Utvärdera')}</button>
-      <button type="button" class="btn" id="evCancel" hidden>✕ ${t('Avbryt')}</button>
-      <button type="button" class="btn" id="evDelete" hidden>🗑 ${t('Radera')}</button>
-    </div>
-    <div id="evProg" class="small muted"></div>
-    <div id="evGrid" class="evgrid"></div>
-  </div></div>
-
-  <div class="panel"><h3>${t('Standardvärden för kameror')}</h3><div class="grid">
-    <label class="f">${t('Säkerhet minst (%)')}<input type="number" name="def.threshold" min="10" max="95" value="${c.defaults.threshold}"></label>
-    <label class="f">${t('Minsta bredd (px)')}<input type="number" name="def.min_width" min="0" value="${c.defaults.min_width}"></label>
-    <label class="f">${t('Minsta höjd (px)')}<input type="number" name="def.min_height" min="0" value="${c.defaults.min_height}"></label>
-    <label class="f">${t('Tyst efter larm (s)')}<input type="number" name="def.cooldown_s" min="0" value="${c.defaults.cooldown_s}"></label>
-    <label class="f">${t('Minsta tid mellan analyser (s)')}<input type="number" name="def.delay_s" min="0" value="${c.defaults.delay_s}"></label>
-    <label class="f">${t('Antal bilder vid rörelse')}<input type="number" name="def.max_snapshots" min="1" max="10" value="${c.defaults.max_snapshots}"></label>
-    <label class="f">${t('Tid mellan bilder (ms)')}<input type="number" name="def.snapshot_interval_ms" min="100" step="100" value="${c.defaults.snapshot_interval_ms}"></label>
-  </div></div>
-
-  <div class="panel"><h3>${t('Översikt')}</h3><div class="grid">
-    <label class="check"><input type="checkbox" name="ov.sound" ${c.overview?.sound !== false ? 'checked' : ''}> ${t('Ljud på direkt i helskärm')}</label>
-    <label class="check"><input type="checkbox" name="ov.debug" ${c.overview?.debug ? 'checked' : ''}> ${t('Visa rådata för felsökning i Översikt')}</label>
-  </div><p class="small muted" style="margin:8px 0 0">${t('Webbläsare kan kräva ett tryck innan ljud spelas.')}</p></div>
-
-  <div class="panel"><h3>${t('Lagring')}</h3><div class="grid">
-    <label class="f">${t('Spara bilder i (dagar)')}<input type="number" name="sto.days_to_keep" min="0" value="${c.storage.days_to_keep}"><span class="hint">${t('0 = spara för alltid')}</span></label>
-    <label class="f">${t('Högst (MB)')}<input type="number" name="sto.max_mb" min="0" step="100" value="${c.storage.max_mb ?? 2000}"><span class="hint">${t('0 = ingen gräns. Det som inträffar först gäller – de äldsta händelserna tas bort.')}</span></label>
-    <label class="check"><input type="checkbox" name="sto.save_empty" ${c.storage.save_empty ? 'checked' : ''}> ${t('Spara även analyser utan larm')}</label>
-    <label class="f">${t('SynoArgus adress (för länkar i larm)')}<input name="public_url" value="${esc(c.public_url)}" placeholder="http://192.168.1.10:8686"></label>
-  </div>
-  <p class="small muted" id="stoUsage" style="margin:10px 0 0">…</p>
-  <div class="row" style="margin-top:12px"><button type="button" class="btn danger" id="clearEvents">${t('Rensa alla händelser')}</button></div></div>
-
-  <div class="panel"><h3>${t('Inloggning')}</h3><div class="grid">
-    <label class="check"><input type="checkbox" name="auth.dsm_login" ${c.auth.dsm_login ? 'checked' : ''}> ${t('Logga in med DSM-konto')}</label>
-    <label class="f">${t('Tillåtna DSM-konton (kommaseparerat, tomt = alla)')}<input name="auth.allowed_users" value="${esc((c.auth.allowed_users || []).join(', '))}"></label>
-    ${(() => { const au = (c.auth.allowed_users || []).map(u => u.toLowerCase()); return au.length && au.every(u => u === (c.synology.user || '').toLowerCase()) ? `<p class="small err" style="grid-column:1/-1;margin:0">⚠ ${t('Bara tjänstekontot {u} får logga in. Byts dess lösenord kommer du inte in i SynoArgus. Lägg till ditt eget DSM-konto.', { u: esc(c.synology.user) })}</p>` : ''; })()}
-  </div>
-  <h3 style="margin-top:16px">Synology SSO</h3>
-  <p class="muted small" style="margin-top:0">${t('Installera SSO Server i DSM, aktivera OIDC och lägg till SynoArgus som app med omdirigerings-URI nedan.')}</p>
-  <div class="grid">
-    <label class="check"><input type="checkbox" name="sso.enabled" ${sso.enabled ? 'checked' : ''}> ${t('Aktivera SSO')}</label>
-    <label class="f">${t('Issuer / Well-known-adress')}<input name="sso.issuer" value="${esc(sso.issuer)}" placeholder="https://nas:5001/webman/sso"></label>
-    <label class="f">${t('Klient-id (Application ID)')}<input name="sso.client_id" value="${esc(sso.client_id)}"></label>
-    <label class="f">${t('Klienthemlighet (Application Secret)')}<input name="sso.client_secret" type="password" value="${esc(sso.client_secret)}" autocomplete="new-password"></label>
-    <label class="f">${t('Omdirigerings-URI')}<input name="sso.redirect_url" value="${esc(sso.redirect_url || (S.triggerBase + '/auth/sso/callback'))}"></label>
-  </div></div>
-  <div class="row"><button class="btn primary save-orig" id="setSave">${t('Spara')}</button></div>
-  </form>
-
-  <div class="panel"><h3>${t('Styr kameror (webhook)')}</h3>
-    <p class="muted small" style="margin-top:0">${t('Slå på eller av analysen per kamera, t.ex. från Homey. Surveillance Station påverkas inte.')}</p>
-    <div class="grid">
-      <label class="f">${t('Kamera')}<select id="ctlCam"><option value="all">${t('Alla kameror')}</option>${cams.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label>
-      <label class="f">${t('Åtgärd')}<select id="ctlAct"><option value="off">${t('Slå av')} (off)</option><option value="on">${t('Slå på')} (on)</option><option value="toggle">${t('Växla')} (toggle)</option><option value="status">${t('Visa läge')} (status)</option></select></label>
-    </div>
-    <div style="margin-top:10px" id="ctlUrlBox"></div>
-  </div>
-
-  <div class="panel"><h3>${t('Installera som app')}</h3>
-    <p class="muted small" style="margin-top:0">${t('Lägg SynoArgus på hemskärmen eller skrivbordet, med egen ikon och eget fönster.')}</p>
-    <div id="pwaBox"></div>
-  </div>
-
-  <div class="panel"><h3>${t('Säkerhetskopia')}</h3>
-    <label class="check"><input type="checkbox" id="expSecrets" checked> ${t('Ta med lösenord och nycklar')}</label>
-    <p class="hint-box" style="margin:6px 0 10px">${t('Filen innehåller då lösenord i klartext. Förvara den säkert.')}</p>
-    <div class="row"><button type="button" class="btn" id="expBtn">⬇ ${t('Exportera')}</button>
-      <label class="btn" style="display:inline-block">⬆ ${t('Importera')}<input type="file" id="impFile" accept="application/json,.json" hidden></label></div>
-  </div>`;
-
-  drawPwa();
-  const form = $('#setForm');
-  const ser = () => [...form.elements].filter(x => x.tagName !== 'BUTTON' && !('nosave' in x.dataset)).map(x => x.type === 'checkbox' ? x.checked : x.value).join('\u0001');
-  // byte av AI-modell: tala om att det kan ta tid att spara
-  const modelChanged = () => form.elements['det.model'].value !== c.detector.model || form.elements['det.device'].value !== (c.detector.device || 'AUTO');
-  const showModelHint = () => { $('#modelHint').hidden = !modelChanged(); };
-  form.elements['det.model'].addEventListener('change', showModelHint);
-  form.elements['det.device'].addEventListener('change', showModelHint);
-  drawEvaluate();
-  let snap = ser();
-  S.dirty = () => !!$('#setForm') && ser() !== snap; S.saveBtn = '#setSave';
-  const ctlUrl = () => {
-    const u = `${S.triggerBase}/api/control?token=${encodeURIComponent(c.trigger_token)}&camera=${encodeURIComponent($('#ctlCam').value)}&action=${$('#ctlAct').value}`;
-    $('#ctlUrlBox').innerHTML = copyRow('ctlUrl', u);
-  };
-  $('#ctlCam').onchange = ctlUrl; $('#ctlAct').onchange = ctlUrl; ctlUrl();
-
-  const showUsage = async () => {
-    try { const u = await api('/api/storage'); if ($('#stoUsage')) $('#stoUsage').textContent = usageText(u); }
-    catch (e) { if ($('#stoUsage')) $('#stoUsage').textContent = ''; }
-  };
-  showUsage();
-  $('#clearEvents').onclick = async () => {
-    if (!confirm(t('Radera alla händelser och bilder? Det går inte att ångra.'))) return;
-    try { const r = await api('/api/events', { method: 'DELETE' }); toast(t('{n} händelser raderades', { n: r.deleted })); showUsage(); }
-    catch (e) { toast(e.message, true); }
-  };
-  $('#expBtn').onclick = () => { location.href = `/api/export?secrets=${$('#expSecrets').checked ? 1 : 0}`; };
-  $('#impFile').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = '';
-    if (!f) return;
-    let data;
-    try { data = JSON.parse(await f.text()); } catch (err) { return toast(t('Filen kunde inte läsas'), true); }
-    if (!confirm(t('Importera inställningar? Alla nuvarande inställningar ersätts.'))) return;
-    S.dirty = null;
-    try {
-      const r = await api('/api/import', { method: 'POST', body: data });
-      toast(t('Importerat: {c} kameror, {n} notifieringar', { c: r.cameras, n: r.notifiers }));
-      await sleep(800); location.reload();
-    } catch (err) { toast(err.message, true); }
-  };
-
-  $('#setForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = e.target; const v = n => f.elements[n]; const val = n => v(n).value; const chk = n => v(n).checked;
-    const issuer = val('sso.issuer').trim().replace(/\/\.well-known\/openid-configuration$/, '');
-    const newLang = val('language');
-    const body = {
-      language: newLang, timezone: val('timezone').trim() || 'UTC',
-      synology: { url: val('syn.url').trim(), user: val('syn.user').trim(), password: val('syn.password'), quality: val('syn.quality'), verify_tls: chk('syn.verify_tls'), notify_login: chk('syn.notify_login') },
-      detector: { model: val('det.model'), device: val('det.device') },
-      defaults: Object.fromEntries(['threshold', 'min_width', 'min_height', 'cooldown_s', 'delay_s', 'max_snapshots', 'snapshot_interval_ms'].map(k => [k, Number(val('def.' + k))])),
-      storage: { days_to_keep: Number(val('sto.days_to_keep')), max_mb: Number(val('sto.max_mb') || 0), save_empty: chk('sto.save_empty') },
-      overview: { sound: chk('ov.sound'), debug: chk('ov.debug') },
-      public_url: val('public_url').trim(),
-      auth: { dsm_login: chk('auth.dsm_login'), allowed_users: val('auth.allowed_users'),
-        sso: { enabled: chk('sso.enabled'), issuer, client_id: val('sso.client_id').trim(), client_secret: val('sso.client_secret'), redirect_url: val('sso.redirect_url').trim() } },
-    };
-    const btn = f.querySelector('button.primary'); btn.disabled = true;
-    try {
-      await api('/api/settings', { method: 'PUT', body });
-      snap = ser();
-      if (newLang !== S.lang) { try { localStorage.setItem('synoargus.lang', newLang); } catch (e) { /* */ } S.dirty = null; location.reload(); return; }
-      await loadConfig(); toast(t('Sparat'));
-      if ($('#modelHint')) $('#modelHint').hidden = true;
-    } catch (err) { toast(err.message, true); }
-    btn.disabled = false;
-  });
-}
-
-/* ---------------------------------------------------------------- Utvärdera modeller (Övrigt > AI) */
+/* ---------------------------------------------------------------- Utvärdera modeller (Inställningar > AI-modell) */
 function drawEvaluate() {
   const E = { have: 0, timer: null };
   const why = { 'typ': t('fel typ'), 'säkerhet': t('för låg säkerhet'), 'storlek': t('för liten'), 'zon': t('i zon') };
@@ -1561,7 +1505,7 @@ function drawModesPanel() {
   const draw = () => {
     box.innerHTML = `
     <p class="muted small" style="margin-top:0">${t('Läget avgör vilka kameror som larmar och vilka notifieringar som skickas (väljs under Kameror och Notifiering). Det senaste som ändrar läget gäller: manuellt, webhook, schema eller Home Mode.')}</p>
-    <div class="modelist">${M.map((m, i) => `<div class="row"><input data-mi="${i}" value="${esc(m.name)}" placeholder="${esc(nm({ id: m.id }))}" style="max-width:240px"><span class="muted small">id: ${esc(m.id)}</span>${M.length > 1 ? `<button type="button" class="link" data-mdel="${i}">${t('Ta bort')}</button>` : ''}</div>`).join('')}</div>
+    <div class="modelist">${M.map((m, i) => `<div class="row"><input data-mi="${i}" aria-label="${t('Lägets namn')}" value="${esc(m.name)}" placeholder="${esc(nm({ id: m.id }))}" style="max-width:240px"><span class="muted small">id: ${esc(m.id)}</span>${M.length > 1 ? `<button type="button" class="link" data-mdel="${i}">${t('Ta bort')}</button>` : ''}</div>`).join('')}</div>
     <button type="button" class="btn" id="mAdd" style="margin-top:8px">+ ${t('Nytt läge')}</button>
 
     <h3 style="margin-top:18px">${t('Följ Home Mode i Surveillance Station')}</h3>
@@ -1574,9 +1518,9 @@ function drawModesPanel() {
     <h3 style="margin-top:18px">${t('Schema')}</h3>
     <p class="muted small" style="margin-top:0">${t('Byt läge vid en viss tid, t.ex. Natt 01:00 och ↩ Följ Home Mode 06:00.')}</p>
     <p class="hint-box" style="margin:0 0 8px">${t('Från ett schemabyte till återgången väntar Home Mode-ändringar. ↩ Följ Home Mode går till det läge Home Mode anger just då (annars till läget före schemat), ↩ Föregående läge går tillbaka till läget före schemat. Ändrar du läget för hand eller via webhook gäller det direkt och väntan upphör.')}</p>
-    <div class="schedlist">${A.schedule.map((e, i) => `<div class="row sched"><input type="time" data-st="${i}" value="${esc(e.time || '23:00')}" style="width:auto">
+    <div class="schedlist">${A.schedule.map((e, i) => `<div class="row sched"><input type="time" data-st="${i}" aria-label="${t('Klockslag')}" value="${esc(e.time || '23:00')}" style="width:auto">
       <div class="chips">${DAYS.map((d, di) => `<button type="button" class="chip ${(e.days || [0, 1, 2, 3, 4, 5, 6]).includes(di) ? 'on' : ''}" data-sd="${i}" data-day="${di}">${d}</button>`).join('')}</div>
-      <select data-sm="${i}" style="width:auto">${opts(e.mode, false, true)}</select><button type="button" class="link" data-sdel="${i}">${t('Ta bort')}</button></div>`).join('') || `<p class="muted small">${t('Inget schema.')}</p>`}</div>
+      <select data-sm="${i}" aria-label="${t('Läge')}" style="width:auto">${opts(e.mode, false, true)}</select><button type="button" class="link" data-sdel="${i}">${t('Ta bort')}</button></div>`).join('') || `<p class="muted small">${t('Inget schema.')}</p>`}</div>
     <button type="button" class="btn" id="sAdd" style="margin-top:8px">+ ${t('Ny tid')}</button>
 
     <h3 style="margin-top:18px">${t('Byt läge via webhook')}</h3>
@@ -1683,7 +1627,7 @@ async function renderStatus() {
     const mi = s.mode || {};
     const srcName = { manual: t('manuellt'), webhook: 'webhook', schedule: t('schema'), schedule_return: t('schema'), homemode: 'Home Mode', default: '–' }[mi.source] || mi.source || '–';
     setPriority(s.priority?.until);
-    S.syn = s.synology; setSynPill(s.synology);
+    setSynPill(s.synology);
     $('#stOut').innerHTML = `
       ${s.synology && !s.synology.ok ? `<div class="panel warnbox"><h3>⚠ Surveillance Station</h3><p>${esc(synText(s.synology))}</p>
         <p class="small muted">${t('SynoArgus slutar försöka efter ett inloggningsfel, så att DSM inte spärrar adressen. Larm och bevakning fungerar inte under tiden.')}</p>
@@ -1711,10 +1655,10 @@ async function renderStatus() {
       try { const st = await api('/api/synology/retry', { method: 'POST' }); setSynPill(st); toast(st.ok ? t('Inloggad i Surveillance Station') : synText(st), !st.ok); } catch (e) { toast(e.message, true); }
       renderStatus();
     };
-    if ($('#synSettings')) $('#synSettings').onclick = () => go('settings', 'other');
+    if ($('#synSettings')) $('#synSettings').onclick = () => go('settings', 'connection');
     $('#updBtn').onclick = async () => {
       $('#updBtn').disabled = true;
-      try { S.update = await api('/api/update?force=1'); $('#updOut').innerHTML = updateHtml(S.update); $('#nav button[data-tab=status]').classList.toggle('badge', !!S.update.newer); }
+      try { S.update = await api('/api/update?force=1'); $('#updOut').innerHTML = updateHtml(S.update); updateBadge(); }
       catch (e) { toast(e.message, true); }
       $('#updBtn').disabled = false;
     };

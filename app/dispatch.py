@@ -28,6 +28,28 @@ class Dispatcher:
     def __init__(self, cfg):
         self.cfg = cfg
         self.pending = {}           # (event_id, notifier_id) -> {"deadline": ts | None, "created": ts}
+        self._saved = None
+
+    # ---------------------------------------------------------------- överlever en omstart
+    def _save(self):
+        rows = [[e, n, p["deadline"], p["created"]] for (e, n), p in self.pending.items()]
+        if rows != self._saved:
+            try:
+                storage.kv_set("pending", rows or None)
+                self._saved = rows
+            except Exception as e:
+                log.warning("Väntande notifieringar kunde inte sparas: %s", e)
+
+    def load(self):
+        """Väntande notifieringar från före omstarten. Reservtider som gick ut under tiden skickas vid nästa kontroll."""
+        for row in storage.kv_get("pending") or []:
+            try:
+                e, n, deadline, created = row
+                self.pending.setdefault((int(e), str(n)), {"deadline": deadline, "created": float(created)})
+            except (TypeError, ValueError):
+                continue
+        if self.pending:
+            log.info("%d notifieringar väntar sedan före omstarten", len(self.pending))
 
     # ---------------------------------------------------------------- när en händelse inträffar
     async def send(self, event, jpeg, targets):
@@ -46,6 +68,8 @@ class Dispatcher:
             mins = n.get("fallback_min") or 0
             self.pending[(event_id, n["id"])] = {"deadline": now + mins * 60 if mins else None, "created": now}
             out.append({"id": n["id"], "name": n.get("name") or n["type"], "ok": None, "pending": True})
+        if later:
+            self._save()
         if event_id:
             storage.set_notified(event_id, out)
         return out
@@ -72,7 +96,7 @@ class Dispatcher:
             ev = storage.list_events(1, only_alarms=True)
             event_id = ev[0]["id"] if ev else None
         row = storage.get_event(event_id) if event_id is not None else None
-        if not row:
+        if not row or time.time() - row["ts"] > PENDING_MAX_AGE:      # gamla händelser skickas inte om
             raise LookupError("event")
         event, jpeg = self._rebuild(row)
         if text:
@@ -81,6 +105,7 @@ class Dispatcher:
             event["message"] = f"{event['message']} ({reason})"
         ok, err = await notifiers.send(notifier, event, jpeg)
         self.pending.pop((row["id"], notifier["id"]), None)
+        self._save()
         entry = {"id": notifier["id"], "name": notifier.get("name") or notifier["type"], "ok": ok, "error": err,
                  "requested": not reason, "at": time.time()}
         notified = [x for x in row["notified"] if x.get("id") != notifier["id"]] + [entry]
@@ -123,6 +148,7 @@ class Dispatcher:
                     await self.request(n, event_id, reason=tr("skickad utan bekräftelse"))
                 except Exception as e:
                     log.warning("Reserv för notifiering %s: %s", n.get("name") or nid, e)
+        self._save()
 
     async def loop(self):
         while True:

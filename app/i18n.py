@@ -67,8 +67,8 @@ EN = {
     "Oväntat svar från Synology ({code}, {ctype})": "Unexpected response from Synology ({code}, {ctype})",
     "Kunde inte nå DSM på {url}: {e}": "Could not reach DSM at {url}: {e}",
     "NAS:en svarar inte": "The NAS does not answer",
-    "SynoArgus kan inte logga in i Surveillance Station: {why}. Larm och bevakning fungerar inte förrän det är löst. Kontrollera användare och lösenord under Inställningar > Övrigt.":
-        "SynoArgus cannot log in to Surveillance Station: {why}. Alarms and watches do not work until this is solved. Check the user and password under Settings > Other.",
+    "SynoArgus kan inte logga in i Surveillance Station: {why}. Larm och bevakning fungerar inte förrän det är löst. Kontrollera användare och lösenord under Inställningar > Anslutning.":
+        "SynoArgus cannot log in to Surveillance Station: {why}. Alarms and watches do not work until this is solved. Check the user and password under Settings > Connection.",
     "SynoArgus är inloggad i Surveillance Station igen.": "SynoArgus is logged in to Surveillance Station again.",
     "{text} (DSM-kod {code})": "{text} (DSM code {code})",
     # logg
@@ -130,6 +130,24 @@ EN = {
     "Bevakningen har pågått i {m} min": "The watch has been running for {m} min",
     "Fordon i bild – ignoreras": "Vehicle in the picture – ignored",
     "Ingen i zonen längre": "Nobody in the zone any more",
+    # 1.2
+    "Inställningsfilen är skadad. Återställ config.json (se Felsökning i guiden) och starta om.":
+        "The settings file is damaged. Restore config.json (see Troubleshooting in the guide) and restart.",
+    "Fel användarnamn eller lösenord. Stämmer uppgifterna kan kontot sakna behörighet eller vara spärrat: orsaken står i loggen.":
+        "Wrong username or password. If they are right, the account may lack permission or be blocked: the reason is in the log.",
+    "Ändringen kom från en annan sida än SynoArgus och stoppades. Använder du en egen adress? Skriv den som adress till SynoArgus under Inställningar.":
+        "The change came from another page than SynoArgus and was stopped. Do you use your own address? Enter it as the address of SynoArgus under Settings.",
+    "Adressen för {what} är ändrad. Skriv lösenordet eller nyckeln igen, så att det sparade inte skickas till fel ställe.":
+        "The address for {what} has changed. Enter the password or key again, so that the saved one is not sent to the wrong place.",
+    "Logga in med SSO först. Då vet du att det fungerar innan DSM-inloggningen stängs av.":
+        "Log in with SSO first. Then you know that it works before the DSM login is turned off.",
+    "Adressen till SSO-servern måste börja med https://": "The address of the SSO server must start with https://",
+    "Surveillance Station lämnade ingen känslighet och tröskel för kameran, så det finns inget att kalibrera. Kontrollera att rörelsedetekteringen sköts av Surveillance Station.":
+        "Surveillance Station returned no sensitivity and threshold for the camera, so there is nothing to calibrate. Check that motion detection is handled by Surveillance Station.",
+    "Bilden från kameran har orimliga mått ({w} x {h})": "The image from the camera has unreasonable dimensions ({w} x {h})",
+    "Bevakningen får ingen ny bild från kameran": "The watch gets no new image from the camera",
+    "Bevakningen får bilder från kameran igen": "The watch gets images from the camera again",
+    "omstart": "restart",
 }
 
 

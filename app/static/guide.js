@@ -19,12 +19,12 @@ window.GUIDE = {
   <li><b>Aktiv i läge</b> – i vilka lägen kameran är aktiv (inga valda = alla). Se <a href="#g-modes">Lägen</a>.</li>
   <li><b>Vad ska registreras som händelse?</b> – vilka typer som ger en händelse och en notis. Fler typer finns under <i>Lägg till annan typ…</i></li>
   <li><b>Ytterligare inställningar</b> – fälten nedan ligger under en knapp som är stängd från början.</li>
-  <li><b>Säkerhet minst (%)</b> – hur säker AI:n måste vara. Börja runt 50–60. Tomt fält = standardvärdet under Övrigt.</li>
+  <li><b>Säkerhet minst (%)</b> – hur säker AI:n måste vara. Börja runt 50–60. Tomt fält = standardvärdet under Inställningar &gt; AI-modell.</li>
   <li><b>Minsta bredd/höjd</b> – ignorera små träffar långt bort (i pixlar i bilden).</li>
   <li><b>Tyst efter larm</b> – inga nya larm under X sekunder efter ett larm.</li>
   <li><b>Minsta tid mellan analyser</b> – begränsar belastningen om Surveillance Station reagerar hela tiden.</li>
   <li><b>Antal bilder vid rörelse</b> – syns inget på första bilden tas en till (upp till antalet). Under Status &gt; Logg står t.ex. <i>Inget av intresse (2 bilder, AI 230 ms, totalt 1650 ms)</i>: AI-tiden är per bild, totalt räknas också bildhämtningen och pausen mellan bilderna. Ett larm avbryter direkt och går därför fortare.</li>
-  <li><b>Analysområde</b> – välj <i>Rita analysområde</i> och dra en ruta. AI:n tittar då bara där, men i full upplösning. Annars krymps hela bilden till modellens storlek (t.ex. 640 px) och en person långt bort blir bara några pixlar. Ta med hela området där någon kan dyka upp. Fungerar bäst med <i>Bildkvalitet Hög</i> under Övrigt, som är huvudströmmen.</li>
+  <li><b>Analysområde</b> – välj <i>Rita analysområde</i> och dra en ruta. AI:n tittar då bara där, men i full upplösning. Annars krymps hela bilden till modellens storlek (t.ex. 640 px) och en person långt bort blir bara några pixlar. Ta med hela området där någon kan dyka upp. Fungerar bäst med <i>Bildkvalitet Hög</i> under Inställningar &gt; Anslutning, som är huvudströmmen.</li>
   <li><b>Uteslutningszoner</b> – tryck <i>Hämta bild</i> och dra rutor, t.ex. över grannens uppfart. <i>Helt inom</i> ignorerar föremål som ligger helt i zonen, <i>Berör</i> allt som rör vid den.</li>
 </ul>
 <h4>Testa och livebild</h4>
@@ -38,7 +38,7 @@ window.GUIDE = {
 </ul>
 <h4 id="g-regel">Regel för hand</h4>
 <ol>
-  <li>Kopiera adressen överst under kameran.</li>
+  <li>Kopiera adressen under kameran &gt; <b>Koppling</b>.</li>
   <li>Surveillance Station &gt; <b>Action Rule</b> &gt; <b>Lägg till</b>: regeltyp <i>Triggered</i>, åtgärdstyp <i>Interruptible</i>.</li>
   <li>Händelse: källa <i>Kamera</i>, din kamera, <i>Motion detected</i>.</li>
   <li>Åtgärd: enhet <b>Webhook</b>, adressen du kopierade, metod <b>GET</b>, 1 gång. Tryck <i>Skicka test</i> – en rad dyker upp under Status &gt; Logg.</li>
@@ -71,11 +71,11 @@ window.GUIDE = {
 <ul>
   <li>Översikt är startsidan när du öppnar SynoArgus.</li>
   <li><b>Layout</b> 1, 1 × 2, 1 × 3, 2 × 2 eller 2 × 3. Valet sparas i webbläsaren. Fler kameror än rutor ger flera sidor (‹ ›).</li>
-  <li><b>Tryck på en kamera</b> för helskärm. Om ljudet ska vara på direkt ställer du in under <i>Övrigt &gt; Översikt</i>; <i>Ljud</i> slår av och på. <b>Zooma</b> genom att nypa med två fingrar, med + och − eller genom att dubbeltrycka; dra för att flytta bilden och ⟲ återställer.</li>
+  <li><b>Tryck på en kamera</b> för helskärm. Om ljudet ska vara på direkt ställer du in under <i>Inställningar &gt; App och språk</i>; <i>Ljud</i> slår av och på. <b>Zooma</b> genom att nypa med två fingrar, med + och − eller genom att dubbeltrycka; dra för att flytta bilden och ⟲ återställer.</li>
   <li><b>Tryck på datum och tid</b> under knapparna för att välja en tidpunkt att spela upp från.</li>
   <li>Inspelningar spelas upp en minut i taget. SynoArgus hämtar varje bit från Surveillance Station till en tillfällig fil på NAS:en, så att den börjar spela direkt och bara hämtas en gång. Varje ruta spelar för sig. Står en video still laddas den om (tre försök).</li>
   <li>Saknas inspelning visas SynoArgus egen bild från händelsen, med texten <i>Bild från händelsen – ingen inspelning</i>.</li>
-  <li><b>Tidslinjen</b> längst ned visar inspelningar från Surveillance Station (blå) och SynoArgus händelser (orange). Dra den för att spela upp från den tiden. Knapparna: <b>&lt;!</b> föregående händelse (i live: den senaste), <i>−1 min</i>, <i>−10 s</i>, <b>⏸/▶</b>, <i>+10 s</i>, <i>+1 min</i> och <b>!&gt;</b> nästa händelse. Ryms inte alla knappar på en rad hamnar &lt;! och !&gt; på en egen rad. En händelse spelas från 3 s före. Paus i live fryser bilden; ▶ går tillbaka till live. Under knapparna står datum och tid för det som visas, och bredvid <b>LIVE</b>. Hjälptexten finns under <i>Hjälp</i>.</li>
+  <li><b>Tidslinjen</b> längst ned visar inspelningar från Surveillance Station (blå) och SynoArgus händelser (orange). Dra den för att spela upp från den tiden. Knapparna: <b>pil och klocka</b> föregående händelse (i live: den senaste), <i>−1 min</i>, <i>−10 s</i>, <b>⏸/▶</b>, <i>+10 s</i>, <i>+1 min</i> och <b>klocka och pil</b> nästa händelse. Ryms inte alla knappar på en rad hamnar händelseknapparna på en egen rad. En händelse spelas från 3 s före. Paus i live fryser bilden; ▶ går tillbaka till live. Under knapparna står datum och tid för det som visas, och bredvid <b>LIVE</b>. Hjälptexten finns under <i>Hjälp</i>.</li>
 </ul>
 <h4>Bra att veta</h4>
 <ul>
@@ -87,7 +87,7 @@ window.GUIDE = {
   <li>Inspelningar kräver att SynoArgus-kontot får se inspelningar i Surveillance Station (fel 105 = saknar behörighet).</li>
   <li>Varje kamera i live är en ström från NAS:en. Fyra kameror samtidigt belastar en DS918+ något – stäng fliken när du inte tittar.</li>
   <li>Står uppspelningen still laddas den om automatiskt. Går det inte efter tre försök visas <i>Uppspelningen fastnade</i> – tryck ▶ för att försöka igen.</li>
-  <li><i>Visa rådata för felsökning</i> (slås på under <i>Övrigt &gt; Översikt</i>) visar vad Surveillance Station svarar, utan lösenord och strömnycklar, och de senaste uppspelningarna. <i>Testa hämtning från Surveillance Station</i> provar olika sätt att hämta en bit av en inspelning och visar hur många sekunder video varje sätt gav.</li>
+  <li><i>Visa rådata för felsökning</i> (slås på under <i>Inställningar &gt; App och språk</i>) visar vad Surveillance Station svarar, utan lösenord och strömnycklar, och de senaste uppspelningarna. <i>Testa hämtning från Surveillance Station</i> provar olika sätt att hämta en bit av en inspelning och visar hur många sekunder video varje sätt gav.</li>
 </ul>`],
       ['modes', 'Lägen och Home Mode', `
 <p>SynoArgus har ett aktuellt <b>läge</b> – från början <i>Hemma</i>, <i>Natt</i> och <i>Borta</i>. Byt namn och lägg till egna under <b>Inställningar &gt; Lägen</b>.</p>
@@ -164,23 +164,24 @@ window.GUIDE = {
 <ul>
   <li>Den som står eller sitter helt stilla syns inte som rörelse. Det är ankomsten och tiden som upptäcks.</li>
   <li>Skuggor i låg sol, regn, snö och strålkastare kan ge falska <i>Någon kommer in i bild</i>. Lägg uteslutningszoner (under Kameror) över träd och vägar.</li>
-  <li>En bevakning åt gången, och inte samtidigt som en kalibrering. Vanliga larm fungerar som vanligt. Efter en omstart av containern måste bevakningen startas igen.</li>
+  <li>En bevakning åt gången, och inte samtidigt som en kalibrering. Vanliga larm fungerar som vanligt. Efter en omstart av containern fortsätter bevakningen av sig själv, om inte tiden har gått ut. Kommer inga bilder på en minut får du veta det, och en gång till när de är tillbaka.</li>
   <li>Sidan visar bilder per sekund och tid per bild, så att du ser belastningen. Det är ett hjälpmedel, inte en garanti.</li>
 </ul>`],
       ['other', 'Övrigt', `
 <ul>
-  <li><b>Styr kameror (webhook)</b> – slå på eller av analysen per kamera, t.ex. från Homey: <code>/api/control?token=…&amp;camera=all&amp;action=off</code>. Surveillance Station påverkas inte.</li>
+  <li><b>Adresser för styrning</b> (under Inloggning och säkerhet) – slå på eller av analysen per kamera, t.ex. från Homey: <code>/api/control?token=…&amp;camera=all&amp;action=off</code>. Surveillance Station påverkas inte.</li>
   <li><b>AI-modell</b> – börja med en s-modell. Under 1 s per bild (se <i>Ta bild och analysera</i>) är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se README. Efter byte av modell kan det ta upp till en minut att spara första gången (modellen förbereds för grafikkretsen) – det står under modellvalet.</li>
   <li><b>Utvärdera modeller</b> – välj en kamera och tryck på <b>Utvärdera</b>. Inställningen under Beräkning används som den står, även osparad. <b>Avbryt</b> stoppar efter modellen som körs just då. Varje kamera har sin senaste utvärdering sparad – byt kamera i listan för att se den; <b>Radera</b> tar bort den. SynoArgus tar <b>en</b> bild och låter varje installerad modell analysera den med kamerans inställningar. Varje modell visas med bilden och AI-rutorna, tid per bild, laddtid, processor eller grafikkrets, vad den hittade och om den skulle ha larmat. <i>Jämför processor och grafikkrets</i> kör varje modell på båda. <i>Använd den här modellen</i> väljer den – tryck sedan Spara. Korten sorteras efter modellens namn. <b>★ rekommenderas</b> sitter på den med bäst avvägning: bland modellerna som hittade det kameran letar efter, och som inte är mer än dubbelt så långsamma som den snabbaste (minst 500 ms tillåts), den med högst säkerhet. Hittade ingen modell något visas inget märke – utvärdera när någon syns i bilden, och gärna under olika ljusförhållanden. <b>Larm och bevakning pausas</b> medan det pågår (det syns i sidhuvudet) och startar igen automatiskt; larm under tiden sparas som <i>Hoppades över</i> under Händelser (Visa även utan larm). Efteråt går det snabbt att byta till en utvärderad modell.</li>
   <li><b>⚠ vid Processor</b> – grafikkretsen klarar inte modellen (t.ex. YOLO26 på äldre Intel-grafik), så den körs på processorn. SynoArgus kommer ihåg det och försöker inte med grafikkretsen igen för den modellen, så laddningen går snabbt. En ny version av OpenVINO eller en ny modellfil ger ett nytt försök.</li>
-  <li><b>Inloggning</b> – vilka DSM-konton som får logga in, och Synology SSO.</li>
-  <li><b>Översikt</b> – ljud på direkt i helskärm, och om länken till rådata för felsökning ska visas.</li>
-  <li><b>Lagring</b> – händelser sparas i X dagar <b>eller</b> tills de tar Y MB, det som kommer först (standard 14 dagar och 2000 MB). De äldsta tas bort först. Hur mycket som används visas under Övrigt och Status.</li>
-  <li><b>Säkerhetskopia</b> – exportera och importera alla inställningar. Med lösenord blir filen känslig – förvara den säkert. Lösenorden ligger i klartext i <code>data/config.json</code> på NAS:en (läsbar bara för root).</li>
+  <li><b>Inloggning och säkerhet</b> – vilka DSM-konton som får logga in, och Synology SSO. <i>Logga ut överallt</i> loggar ut alla webbläsare och telefoner. <i>Byt nyckel</i> ger en ny nyckel till alla webhook-adresser: reglerna i Surveillance Station uppdateras om kontot får göra det, adresser i andra system byter du själv.</li>
+  <li><b>Ändrad adress</b> – byter du adress till NAS:en, en notifiering eller SSO måste du skriva in lösenordet igen. Då kan ett sparat lösenord aldrig skickas till en annan server av misstag.</li>
+  <li><b>App och språk</b> – språk, tidszon, ljud på direkt i helskärm, och om länken till rådata för felsökning ska visas.</li>
+  <li><b>Lagring</b> – händelser sparas i X dagar <b>eller</b> tills de tar Y MB, det som kommer först (standard 14 dagar och 2000 MB). De äldsta tas bort först. Hur mycket som används visas under Lagring och Status.</li>
+  <li><b>Säkerhetskopia</b> – exportera och importera alla inställningar. Före en import visas vad som läggs till, ändras och tas bort. Med lösenord blir filen känslig – förvara den säkert. Lösenorden ligger i klartext i <code>data/config.json</code> på NAS:en (läsbar bara för root).</li>
   <li><b>Uppdatering</b> – en prick på Status betyder ny version. Container Manager &gt; Projekt &gt; synoargus &gt; Åtgärd &gt; <b>Stoppa</b>, sedan <b>Bygg</b>. Städa under Image &gt; Remove Unused Images.</li>
 </ul>
 <h4 id="g-pwa">Installera som app (kräver https)</h4>
-<p>Under <b>Inställningar &gt; Övrigt &gt; Installera som app</b> kan SynoArgus läggas på hemskärmen eller skrivbordet. Webbläsare tillåter det bara över en säker anslutning. Så här ordnar du https i DSM:</p>
+<p>Under <b>Inställningar &gt; App och språk</b> kan SynoArgus läggas på hemskärmen eller skrivbordet. Webbläsare tillåter det bara över en säker anslutning. Så här ordnar du https i DSM:</p>
 <ol>
   <li><b>Certifikat:</b> Kontrollpanelen &gt; Extern åtkomst &gt; DDNS – skapa ett namn (t.ex. <code>dittnamn.synology.me</code>) och låt DSM hämta ett certifikat från Let's Encrypt.</li>
   <li><b>Omvänd proxy:</b> Kontrollpanelen &gt; Inloggningsportal &gt; Avancerat &gt; Omvänd proxy &gt; Skapa. Källa: HTTPS, ditt värdnamn, en port (t.ex. 8687). Mål: HTTP, <code>localhost</code>, port 8686.</li>
@@ -196,7 +197,9 @@ window.GUIDE = {
   <li><b>Noll reaktioner i rörelsemätaren</b> – regeln saknas, är avstängd eller inte aktiv i Home Mode.</li>
   <li><b>AI:n hittar inget / för mycket</b> – använd <i>Ta bild och analysera</i>, sänk säkerheten eller minsta storlek, prova en större modell eller se över zonerna.</li>
   <li><b>Fel 105</b> – SynoArgus-användaren saknar behörighet: Action Rules kräver <b>Administrator</b>, rörelsedetektering <b>All-Object Manager</b>.</li>
-  <li><b>"För många försök, IP-adressen är spärrad" (DSM-kod 407)</b> – DSM har spärrat SynoArgus efter misslyckade inloggningar, oftast för att lösenordet till SynoArgus-kontot har bytts. Ta bort adressen under DSM <i>Kontrollpanelen &gt; Säkerhet &gt; Skydd &gt; Automatisk blockering &gt; Tillåt/blockera lista</i> och skriv in det nya lösenordet under Övrigt. SynoArgus slutar själv försöka efter ett inloggningsfel (⚠ i sidhuvudet, mer under Status) och provar igen när du sparar, med <i>Försök igen nu</i> eller efter en kvart.</li>
+  <li><b>"För många försök, IP-adressen är spärrad" (DSM-kod 407)</b> – DSM har spärrat SynoArgus efter misslyckade inloggningar, oftast för att lösenordet till SynoArgus-kontot har bytts. Ta bort adressen under DSM <i>Kontrollpanelen &gt; Säkerhet &gt; Skydd &gt; Automatisk blockering &gt; Tillåt/blockera lista</i> och skriv in det nya lösenordet under Inställningar &gt; Anslutning. SynoArgus slutar själv försöka efter ett inloggningsfel (<b>⚠ Fel</b> i sidhuvudet leder till Anslutning) och provar igen när du sparar, med <i>Försök igen</i> eller efter en kvart.</li>
+  <li><b>SynoArgus är låst</b> – inställningsfilen <code>data/config.json</code> och reservkopian är skadade. Inget skrivs över och larm står stilla. Lägg tillbaka en fungerande <code>config.json</code> (t.ex. från Hyper Backup) och starta om containern. Utan kopia: flytta undan <code>config.json</code> och <code>config.json.bak</code> och starta om, då börjar installationen från början. En skadad fil som kunde ersättas av reservkopian ligger kvar som <code>config.json.damaged</code>.</li>
+  <li><b>SSO: kontot har inte behörighet</b> – SynoArgus använder bara <code>username</code> eller <code>sub</code> från SSO-servern, inte namn eller e-post som användaren själv kan ändra. Namnet som nekades står i loggen; lägg till just det under Inloggning och säkerhet.</li>
   <li><b>Utelåst</b> – ta bort <code>#</code> framför <code>SYNOARGUS_UNLOCK=1</code> i docker-compose.yml och bygg projektet. Lägg till ditt konto, sätt tillbaka <code>#</code> och bygg igen.</li>
   <li><b>Kopiera fungerar inte</b> – över HTTP markeras texten i stället, tryck Ctrl+C.</li>
   <li><b>Larm kommer sent</b> – under <i>Jag går förbi nu</i> går kalibreringen före larm i 90 sekunder.</li>
@@ -204,7 +207,7 @@ window.GUIDE = {
   <li><b>Bevakningen visar bara "stilla"</b> – titta på diagnosraden: många dubbletter = sänk bilder per sekund; liten andel i zonen = gör zonen mindre eller se <i>Visa vad bevakningen ser</i>. Prova <i>Kontrollera närvaro med AI</i>.</li>
   <li><b>Containern vill inte stoppa</b> – före 0.8 kunde en öppen Översikt hålla kvar den. Lägg till <code>init: true</code> och <code>stop_grace_period: 15s</code> i docker-compose.yml. Hänger den ändå: <code>sudo docker rm -f synoargus</code> via SSH och sedan <i>Build</i> på projektet.</li>
   <li><b>Inget händer när jag trycker</b> – efter en uppdatering kan webbläsaren ha gamla filer kvar. Ladda om sidan (från 0.7 sker det av sig själv).</li>
-  <li><b>Översikt visar bara bilder</b> – livevideon kunde inte startas. Slå på rådata under Övrigt &gt; Översikt, se <i>Visa rådata för felsökning</i>, och prova en egen adress under Kameror &gt; Videoström.</li>
+  <li><b>Översikt visar bara bilder</b> – livevideon kunde inte startas. Slå på rådata under Inställningar &gt; App och språk, se <i>Visa rådata för felsökning</i>, och prova en egen adress under kameran &gt; Koppling &gt; Videoström.</li>
   <li><b>Logg</b> – Container Manager &gt; Container &gt; synoargus &gt; Logg. Från 0.6 står inga lösenord eller nycklar i loggen; rensa gärna äldre loggar.</li>
 </ul>`],
     ],
@@ -227,12 +230,12 @@ window.GUIDE = {
   <li><b>Active in mode</b> – in which modes the camera is active (none selected = all). See <a href="#g-modes">Modes</a>.</li>
   <li><b>What should be registered as an event?</b> – which types give an event and a notification. More types under <i>Add another type…</i></li>
   <li><b>More settings</b> – the fields below are under a button that starts closed.</li>
-  <li><b>Minimum confidence (%)</b> – how sure the AI must be. Start around 50–60. Empty field = the default under Other.</li>
+  <li><b>Minimum confidence (%)</b> – how sure the AI must be. Start around 50–60. Empty field = the default under Settings &gt; AI model.</li>
   <li><b>Minimum width/height</b> – ignore small detections far away (pixels in the image).</li>
   <li><b>Quiet after alarm</b> – no new alarms for X seconds after an alarm.</li>
   <li><b>Minimum time between analyses</b> – limits load if Surveillance Station reacts all the time.</li>
   <li><b>Snapshots per motion event</b> – if the first image shows nothing, another one is taken (up to the number). Status &gt; Log shows e.g. <i>Nothing of interest (2 images, AI 230 ms, total 1650 ms)</i>: the AI time is per image, the total also counts fetching the images and the pause between them. An alarm stops at once and is therefore quicker.</li>
-  <li><b>Analysis area</b> – choose <i>Draw analysis area</i> and drag a box. The AI then only looks there, but at full resolution. Otherwise the whole image is shrunk to the model size (e.g. 640 px) and a person far away is only a few pixels. Include the whole area where someone may appear. Works best with <i>Image quality High</i> under Other, which is the main stream.</li>
+  <li><b>Analysis area</b> – choose <i>Draw analysis area</i> and drag a box. The AI then only looks there, but at full resolution. Otherwise the whole image is shrunk to the model size (e.g. 640 px) and a person far away is only a few pixels. Include the whole area where someone may appear. Works best with <i>Image quality High</i> under Settings &gt; Connection, which is the main stream.</li>
   <li><b>Exclusion zones</b> – press <i>Get image</i> and drag boxes, e.g. over the neighbour's driveway. <i>Fully inside</i> ignores objects entirely inside the zone, <i>Touches</i> anything touching it.</li>
 </ul>
 <h4>Test and live view</h4>
@@ -246,7 +249,7 @@ window.GUIDE = {
 </ul>
 <h4 id="g-regel">Manual rule</h4>
 <ol>
-  <li>Copy the address at the top of the camera.</li>
+  <li>Copy the address under the camera &gt; <b>Link</b>.</li>
   <li>Surveillance Station &gt; <b>Action Rule</b> &gt; <b>Add</b>: rule type <i>Triggered</i>, action type <i>Interruptible</i>.</li>
   <li>Event: source <i>Camera</i>, your camera, <i>Motion detected</i>.</li>
   <li>Action: device <b>Webhook</b>, the copied address, method <b>GET</b>, 1 time. Press <i>Send test</i> – a line appears under Status &gt; Log.</li>
@@ -279,11 +282,11 @@ window.GUIDE = {
 <ul>
   <li>Overview is the start page when you open SynoArgus.</li>
   <li><b>Layout</b> 1, 1 × 2, 1 × 3, 2 × 2 or 2 × 3. The choice is stored in the browser. More cameras than tiles give several pages (‹ ›).</li>
-  <li><b>Tap a camera</b> for full screen. Whether sound is on at once is set under <i>Other &gt; Overview</i>; <i>Sound</i> toggles it. <b>Zoom</b> by pinching with two fingers, with + and − or by double-tapping; drag to move the picture and ⟲ resets.</li>
+  <li><b>Tap a camera</b> for full screen. Whether sound is on at once is set under <i>Settings &gt; App and language</i>; <i>Sound</i> toggles it. <b>Zoom</b> by pinching with two fingers, with + and − or by double-tapping; drag to move the picture and ⟲ resets.</li>
   <li><b>Tap the date and time</b> below the buttons to choose a point in time to play from.</li>
   <li>Recordings are played one minute at a time. SynoArgus fetches each part from Surveillance Station into a temporary file on the NAS, so it starts at once and is fetched only once. Each tile plays on its own. A video that stands still is reloaded (three attempts).</li>
   <li>If there is no recording, SynoArgus's own image from the event is shown, with the text <i>Image from the event – no recording</i>.</li>
-  <li><b>The timeline</b> at the bottom shows recordings from Surveillance Station (blue) and SynoArgus events (orange). Drag it to play from that time. The buttons: <b>&lt;!</b> previous event (in live: the latest), <i>−1 min</i>, <i>−10 s</i>, <b>⏸/▶</b>, <i>+10 s</i>, <i>+1 min</i> and <b>!&gt;</b> next event. If not all buttons fit on one row, &lt;! and !&gt; get a row of their own. An event is played from 3 s before. Pause in live freezes the picture; ▶ returns to live. Below the buttons are the date and time of what is shown, with <b>LIVE</b> next to them. The help text is under <i>Help</i>.</li>
+  <li><b>The timeline</b> at the bottom shows recordings from Surveillance Station (blue) and SynoArgus events (orange). Drag it to play from that time. The buttons: <b>arrow and bell</b> previous event (in live: the latest), <i>−1 min</i>, <i>−10 s</i>, <b>⏸/▶</b>, <i>+10 s</i>, <i>+1 min</i> and <b>bell and arrow</b> next event. If not all buttons fit on one row, the event buttons get a row of their own. An event is played from 3 s before. Pause in live freezes the picture; ▶ returns to live. Below the buttons are the date and time of what is shown, with <b>LIVE</b> next to them. The help text is under <i>Help</i>.</li>
 </ul>
 <h4>Good to know</h4>
 <ul>
@@ -295,7 +298,7 @@ window.GUIDE = {
   <li>Recordings require that the SynoArgus account may view recordings in Surveillance Station (error 105 = missing permission).</li>
   <li>Each live camera is a stream from the NAS. Four cameras at once put some load on a DS918+ – close the tab when you are not watching.</li>
   <li>If playback stands still it is reloaded automatically. If it still fails after three attempts, <i>Playback got stuck</i> is shown – press ▶ to try again.</li>
-  <li><i>Show raw data for troubleshooting</i> (turned on under <i>Other &gt; Overview</i>) shows what Surveillance Station answers, without passwords and stream keys, and the latest playbacks. <i>Test fetching from Surveillance Station</i> tries several ways of fetching a part of a recording and shows how many seconds of video each one gave.</li>
+  <li><i>Show raw data for troubleshooting</i> (turned on under <i>Settings &gt; App and language</i>) shows what Surveillance Station answers, without passwords and stream keys, and the latest playbacks. <i>Test fetching from Surveillance Station</i> tries several ways of fetching a part of a recording and shows how many seconds of video each one gave.</li>
 </ul>`],
       ['modes', 'Modes and Home Mode', `
 <p>SynoArgus has a current <b>mode</b> – initially <i>Home</i>, <i>Night</i> and <i>Away</i>. Rename them and add your own under <b>Settings &gt; Modes</b>.</p>
@@ -372,23 +375,24 @@ window.GUIDE = {
 <ul>
   <li>Someone standing or sitting completely still is not visible as motion. It is the arrival and the time that are detected.</li>
   <li>Shadows in low sun, rain, snow and headlights can give false <i>Someone enters the picture</i>. Put exclusion zones (under Cameras) over trees and roads.</li>
-  <li>One watch at a time, and not together with a calibration. Normal alarms work as usual. After a restart of the container the watch has to be started again.</li>
+  <li>One watch at a time, and not together with a calibration. Normal alarms work as usual. After a restart of the container the watch continues by itself, unless its time has run out. If no pictures arrive for a minute you are told, and again when they are back.</li>
   <li>The page shows images per second and time per image, so you can see the load. It is an aid, not a guarantee.</li>
 </ul>`],
       ['other', 'Other', `
 <ul>
-  <li><b>Control cameras (webhook)</b> – turn the analysis on or off per camera, e.g. from Homey: <code>/api/control?token=…&amp;camera=all&amp;action=off</code>. Surveillance Station is not affected.</li>
+  <li><b>Addresses for control</b> (under Login and security) – turn the analysis on or off per camera, e.g. from Homey: <code>/api/control?token=…&amp;camera=all&amp;action=off</code>. Surveillance Station is not affected.</li>
   <li><b>AI model</b> – start with an s model. Under 1 s per image (see <i>Take snapshot and analyse</i>) is good. Own models (e.g. YOLO26) are added with the converter, see the README. After changing the model, saving can take up to a minute the first time (the model is prepared for the GPU) – it says so below the model choice.</li>
   <li><b>Evaluate models</b> – choose a camera and press <b>Evaluate</b>. The setting under Compute is used as it stands, even unsaved. <b>Cancel</b> stops after the model that is running. Each camera keeps its latest evaluation – switch camera in the list to see it; <b>Delete</b> removes it. SynoArgus takes <b>one</b> image and lets every installed model analyse it with the camera's settings. Each model is shown with the image and AI boxes, time per image, load time, CPU or GPU, what it found and whether it would have alarmed. <i>Compare CPU and GPU</i> runs each model on both. <i>Use this model</i> selects it – then press Save. The cards are sorted by model name. <b>★ recommended</b> marks the best balance: among the models that found what the camera looks for, and that are no more than twice as slow as the fastest (at least 500 ms allowed), the most confident one. If no model found anything there is no mark – evaluate when someone is in the picture, and in different lighting conditions. <b>Alarms and watches are paused</b> while it runs (shown in the header) and start again automatically; alarms meanwhile are saved as <i>Skipped</i> under Events (Show also without alarm). Afterwards, switching to an evaluated model is quick.</li>
   <li><b>⚠ next to CPU</b> – the GPU cannot run the model (e.g. YOLO26 on older Intel graphics), so it runs on the CPU. SynoArgus remembers this and does not try the GPU again for that model, so loading is quick. A new OpenVINO version or a new model file gives a new attempt.</li>
-  <li><b>Login</b> – which DSM accounts may log in, and Synology SSO.</li>
-  <li><b>Overview</b> – sound on at once in full screen, and whether the link to raw data for troubleshooting is shown.</li>
-  <li><b>Storage</b> – events are kept for X days <b>or</b> until they take up Y MB, whichever comes first (default 14 days and 2000 MB). The oldest go first. The space used is shown under Other and Status.</li>
-  <li><b>Backup</b> – export and import all settings. With passwords the file is sensitive – keep it safe. The passwords are stored in plain text in <code>data/config.json</code> on the NAS (readable by root only).</li>
+  <li><b>Login and security</b> – which DSM accounts may log in, and Synology SSO. <i>Log out everywhere</i> logs out all browsers and phones. <i>Change key</i> gives a new key for all webhook addresses: the rules in Surveillance Station are updated if the account may do that, addresses in other systems you change yourself.</li>
+  <li><b>Changed address</b> – if you change the address of the NAS, a notification or SSO you must enter the password again. That way a saved password can never be sent to another server by mistake.</li>
+  <li><b>App and language</b> – language, time zone, sound on at once in full screen, and whether the link to raw data for troubleshooting is shown.</li>
+  <li><b>Storage</b> – events are kept for X days <b>or</b> until they take up Y MB, whichever comes first (default 14 days and 2000 MB). The oldest go first. The space used is shown under Storage and Status.</li>
+  <li><b>Backup</b> – export and import all settings. Before an import you see what is added, changed and removed. With passwords the file is sensitive – keep it safe. The passwords are stored in plain text in <code>data/config.json</code> on the NAS (readable by root only).</li>
   <li><b>Update</b> – a dot on Status means a new version. Container Manager &gt; Project &gt; synoargus &gt; Action &gt; <b>Stop</b>, then <b>Build</b>. Clean up under Image &gt; Remove Unused Images.</li>
 </ul>
 <h4 id="g-pwa">Install as an app (requires https)</h4>
-<p>Under <b>Settings &gt; Other &gt; Install as an app</b> SynoArgus can be put on the home screen or desktop. Browsers only allow that over a secure connection. This is how to set up https in DSM:</p>
+<p>Under <b>Settings &gt; App and language</b> SynoArgus can be put on the home screen or desktop. Browsers only allow that over a secure connection. This is how to set up https in DSM:</p>
 <ol>
   <li><b>Certificate:</b> Control Panel &gt; External Access &gt; DDNS – create a name (e.g. <code>yourname.synology.me</code>) and let DSM get a certificate from Let's Encrypt.</li>
   <li><b>Reverse proxy:</b> Control Panel &gt; Login Portal &gt; Advanced &gt; Reverse Proxy &gt; Create. Source: HTTPS, your hostname, a port (e.g. 8687). Destination: HTTP, <code>localhost</code>, port 8686.</li>
@@ -404,7 +408,9 @@ window.GUIDE = {
   <li><b>Zero reactions in the motion meter</b> – the rule is missing, disabled or not active in Home Mode.</li>
   <li><b>The AI finds nothing / too much</b> – use <i>Take snapshot and analyse</i>, lower the confidence or minimum size, try a larger model or check the zones.</li>
   <li><b>Error 105</b> – the SynoArgus user lacks permission: Action Rules need <b>Administrator</b>, motion detection <b>All-Object Manager</b>.</li>
-  <li><b>"Too many attempts, the IP address is blocked" (DSM code 407)</b> – DSM has blocked SynoArgus after failed logins, usually because the password of the SynoArgus account was changed. Remove the address under DSM <i>Control Panel &gt; Security &gt; Protection &gt; Auto Block &gt; Allow/Block List</i> and enter the new password under Other. SynoArgus stops trying by itself after a login error (⚠ in the header, more under Status) and tries again when you save, with <i>Try again now</i> or after 15 minutes.</li>
+  <li><b>"Too many attempts, the IP address is blocked" (DSM code 407)</b> – DSM has blocked SynoArgus after failed logins, usually because the password of the SynoArgus account was changed. Remove the address under DSM <i>Control Panel &gt; Security &gt; Protection &gt; Auto Block &gt; Allow/Block List</i> and enter the new password under Settings &gt; Connection. SynoArgus stops trying by itself after a login error (<b>⚠ Error</b> in the header leads to Connection) and tries again when you save, with <i>Try again</i> or after 15 minutes.</li>
+  <li><b>SynoArgus is locked</b> – the settings file <code>data/config.json</code> and its backup are damaged. Nothing is overwritten and there are no alarms. Put back a working <code>config.json</code> (e.g. from Hyper Backup) and restart the container. Without a copy: move <code>config.json</code> and <code>config.json.bak</code> away and restart, then the setup starts from the beginning. A damaged file that could be replaced by the backup is kept as <code>config.json.damaged</code>.</li>
+  <li><b>SSO: the account does not have access</b> – SynoArgus only uses <code>username</code> or <code>sub</code> from the SSO server, not a name or email that users can change themselves. The refused name is in the log; add exactly that under Login and security.</li>
   <li><b>Locked out</b> – remove the <code>#</code> in front of <code>SYNOARGUS_UNLOCK=1</code> in docker-compose.yml and build the project. Add your account, put the <code>#</code> back and build again.</li>
   <li><b>Copy does not work</b> – over HTTP the text is selected instead, press Ctrl+C.</li>
   <li><b>Alarms arrive late</b> – during <i>I am walking past now</i> the calibration goes before alarms for 90 seconds.</li>
@@ -412,7 +418,7 @@ window.GUIDE = {
   <li><b>The watch only shows "quiet"</b> – look at the diagnostics line: many duplicates = lower the images per second; a small share in the zone = make the zone smaller or use <i>Show what the watch sees</i>. Try <i>Check presence with AI</i>.</li>
   <li><b>The container will not stop</b> – before 0.8 an open Overview could hold it. Add <code>init: true</code> and <code>stop_grace_period: 15s</code> to docker-compose.yml. If it hangs anyway: <code>sudo docker rm -f synoargus</code> over SSH, then <i>Build</i> the project.</li>
   <li><b>Nothing happens when I press</b> – after an update the browser may keep old files. Reload the page (from 0.7 this happens by itself).</li>
-  <li><b>Overview only shows images</b> – live video could not be started. Turn on raw data under Other &gt; Overview, see <i>Show raw data for troubleshooting</i> and try your own address under Cameras &gt; Video stream.</li>
+  <li><b>Overview only shows images</b> – live video could not be started. Turn on raw data under Settings &gt; App and language, see <i>Show raw data for troubleshooting</i> and try your own address under the camera &gt; Link &gt; Video stream.</li>
   <li><b>Logs</b> – Container Manager &gt; Container &gt; synoargus &gt; Log. From 0.6 the log contains no passwords or keys; feel free to clear older logs.</li>
 </ul>`],
     ],

@@ -35,6 +35,25 @@ def init():
         cols = [r[1] for r in con.execute("PRAGMA table_info(events)")]
         if "meta" not in cols:      # 0.7: händelsens text m.m. för notifieringar på begäran
             con.execute("ALTER TABLE events ADD COLUMN meta TEXT")
+        # 1.2: det som pågår (bevakning, väntande notifieringar) och ska överleva en omstart
+        con.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT)")
+
+
+def kv_set(key, value):
+    with _lock, _db() as con:
+        if value is None:
+            con.execute("DELETE FROM kv WHERE key=?", (key,))
+        else:
+            con.execute("INSERT OR REPLACE INTO kv (key, value) VALUES (?,?)", (key, json.dumps(value)))
+
+
+def kv_get(key):
+    with _lock, _db() as con:
+        r = con.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+    try:
+        return json.loads(r["value"]) if r else None
+    except ValueError:
+        return None
 
 
 def save_event(camera, alarm, types, dets, jpeg, ms, notified=None):

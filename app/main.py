@@ -3,12 +3,14 @@ import asyncio
 import contextvars
 import base64
 import collections
+import contextlib
 import hmac
 import io
 import json
 import logging
 import os
 import re
+import secrets
 import time
 from copy import deepcopy
 from datetime import datetime
@@ -19,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from . import auth, i18n, notifiers, storage, validate
+from . import auth, i18n, net, notifiers, storage, validate
 from .config import (CAPTURE_DIR, COMMON_TYPES, DEFAULT_MODEL, GITHUB_REPO, MODEL_DIR, TYPE_GROUPS, TYPE_NAMES_SV,
                      USER_MODEL_DIR, camera_defaults, config)
 from .detector import COCO as COCO_TYPES
@@ -49,13 +51,23 @@ log = logging.getLogger("synoargus")
 HERE = os.path.dirname(__file__)
 MASK = "********"
 
-app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
+
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    await startup()
+    yield
+    await shutdown()
+
+
+app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.add_middleware(net.BodyLimit)
 ss = SurveillanceStation(config)
 detector = Detector(MODEL_DIR, USER_MODEL_DIR)
 engine = Engine(config, ss, detector)
 modes = ModeManager(config, ss, engine._note)
 engine.modes = modes
-_fails = {}  # ip -> [tidpunkter för misslyckade inloggningar]
+_fails = {}  # nyckel (adress, konto …) -> [tidpunkter för misslyckade inloggningar]
+_setup_lock = asyncio.Lock()
 _update = {"checked": 0, "data": None}
 
 
@@ -110,12 +122,56 @@ def base_url(request):
     return f"{'https' if is_https(request) else 'http'}://{host}"
 
 
+def app_base(request):
+    """Adressen till SynoArgus i länkar och webhooks: den som är sparad, annars den som används just nu."""
+    return (config.get("public_url") or base_url(request)).rstrip("/")
+
+
+def own_hosts(request):
+    hosts = [request.headers.get("host"), net_host(config.get("public_url"))]
+    if _via_proxy(request):
+        hosts.append((request.headers.get("x-forwarded-host") or "").split(",")[0])
+    return [h for h in hosts if h]
+
+
+def net_host(url):
+    m = re.match(r"^https?://([^/?#]+)", url or "")
+    return m.group(1) if m else ""
+
+
+def from_own_page(request):
+    """Kommer anropet från SynoArgus egen sida? Webbläsaren talar om det, och en annan sida kan inte ändra det.
+    Program utan webbläsare skickar ingen av rubrikerna; de har inte heller användarens inloggning."""
+    site = (request.headers.get("sec-fetch-site") or "").lower()
+    if site:
+        return site in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    return origin is None or auth.same_host(origin, *own_hosts(request))
+
+
+# Anrop från andra system: de skyddas av nyckeln i adressen i stället för av inloggningen
+WEBHOOK_PATHS = ("/api/control", "/api/mode", "/api/notify", "/api/watch")
+
+
+def is_webhook(path):
+    return path in WEBHOOK_PATHS or path.startswith("/api/trigger/")
+
+
 def current_user(request):
-    p = auth.verify(config.get("secret"), request.cookies.get(auth.SESSION_COOKIE, ""))
-    return p["u"] if p else None
+    return auth.session_user(config, request.cookies.get(auth.SESSION_COOKIE, ""))
+
+
+def session_method(request):
+    return (auth.verify(config.get("secret"), request.cookies.get(auth.SESSION_COOKIE, "")) or {}).get("m")
+
+
+def check_config():
+    if config.damaged:
+        raise err(503, "Inställningsfilen är skadad. Återställ config.json (se Felsökning i guiden) och starta om.")
 
 
 def require(request):
+    check_config()
     if not config.get("setup_done"):
         raise err(409, "Installationen är inte klar")
     user = current_user(request)
@@ -125,13 +181,18 @@ def require(request):
 
 
 def set_session(resp, request, user, method):
-    resp.set_cookie(auth.SESSION_COOKIE, auth.make_session(config.get("secret"), user, method),
+    resp.set_cookie(auth.SESSION_COOKIE, auth.make_session(config.get("secret"), user, method, config.get("session_epoch") or 0),
                     max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="lax",
                     secure=is_https(request))
 
 
+# Så många fel på 5 minuter. "dsm" räknar det som når DSM: DSM spärrar SynoArgus adress efter (normalt) 10 fel,
+# och då slutar även larmen att fungera. Hemnätet har en egen andel, så att gissningar utifrån inte stänger ute er.
+LIMITS = {"ip": 5, "user": 10, "peer": 20, "dsm": 4}
+
+
 def too_many(*keys):
-    """Spärr mot gissningar: 5 fel per adress eller 10 per konto på 5 minuter."""
+    """Spärr mot gissningar."""
     now = time.time()
     for k in [k for k, v in _fails.items() if not v or now - v[-1] > 300]:
         del _fails[k]
@@ -139,17 +200,40 @@ def too_many(*keys):
         lst = [t for t in _fails.get(k, []) if now - t < 300]
         if lst:
             _fails[k] = lst
-        if len(lst) >= (10 if k.startswith("user:") else 5):
+        if len(lst) >= LIMITS[k.split(":", 1)[0]]:
             return True
     return False
 
 
 def failed(*keys):
+    """Räknar ett försök. Görs innan svaret är känt, så att många samtidiga försök inte slinker förbi.
+    Returnerar tiden, som forgive() tar bort om försöket lyckades."""
+    now = time.time()
     for k in keys:
-        _fails.setdefault(k, []).append(time.time())
+        _fails.setdefault(k, []).append(now)
     if len(_fails) > 5000:      # håll minnet begränsat vid en attack
         for k in sorted(_fails, key=lambda k: _fails[k][-1])[:2500]:
             del _fails[k]
+    return now
+
+
+def forgive(stamp, *keys):
+    for k in keys:
+        lst = _fails.get(k)
+        if lst and stamp in lst:
+            lst.remove(stamp)
+            if not lst:
+                del _fails[k]
+
+
+def login_keys(request, user=None):
+    ip = client_ip(request)
+    keys = ["ip:" + ip]
+    if user:
+        keys.append("user:" + user.lower()[:100])
+    if _via_proxy(request):         # X-Forwarded-For kan vara påhittad av någon på hemnätet
+        keys.append("peer:" + request.client.host)
+    return keys, "dsm:" + ("home" if auth.is_private(ip) else "outside")
 
 
 def invalid(e):
@@ -179,11 +263,62 @@ def masked(d, export=False):
             if n.get(k):
                 n[k] = MASK
     d.pop("secret", None)
+    d.pop("session_epoch", None)
+    if export:
+        d.pop("trigger_token", None)        # nyckeln till webhooks är också hemlig
     return d
 
 
 def masked_config():
     return masked(config.get())
+
+
+# ---- sparade lösenord hör ihop med adressen de skickas till
+def _notifier_home(n):
+    """Vart notifieringens lösenord skickas."""
+    kind = n.get("type")
+    if kind == "webhook":
+        return kind, net.origin(n.get("url"))
+    if kind in ("mqtt", "email"):
+        return kind, str(n.get("host") or "").strip().lower(), str(n.get("port") or "")
+    if kind == "ntfy":
+        return kind, net.origin(n.get("server") or "https://ntfy.sh")
+    return (kind,)
+
+
+def guard_secrets(new, old, fields, home, what, missing=None):
+    """Går lösenordet till en ny adress ska det skrivas igen: ett sparat (dolt) lösenord får aldrig följa med dit.
+    Med missing (import) töms fältet och what läggs till i listan, annars blir det ett fel."""
+    if not isinstance(new, dict) or not old:
+        return
+    seen = {**old, **{k: v for k, v in new.items() if v != MASK}}
+    if home(seen) == home(old):
+        return
+    lost = [f for f in fields if old.get(f) and new.get(f, MASK) == MASK]
+    if not lost:
+        return
+    if missing is None:
+        raise err(400, "Adressen för {what} är ändrad. Skriv lösenordet eller nyckeln igen, så att det sparade inte "
+                       "skickas till fel ställe.", what=what)
+    for f in lost:
+        new[f] = ""
+    missing.append(what)
+
+
+def guard_settings(new, old, missing=None):
+    guard_secrets(new.get("synology"), old.get("synology"), ("password",), lambda d: net.origin(d.get("url")),
+                  "Surveillance Station", missing)
+    a = new.get("auth")
+    guard_secrets(a.get("sso") if isinstance(a, dict) else None, (old.get("auth") or {}).get("sso"),
+                  ("client_secret",), lambda d: net.origin(d.get("issuer")), "SSO", missing)
+
+
+def guard_notifiers(items, old_list, missing=None):
+    old = {n.get("id"): n for n in old_list or []}
+    for n in items:
+        o = old.get(n.get("id"))
+        fields = notifiers.SECRET_FIELDS + tuple(f for f in EXPORT_SECRET_FIELDS if n.get(f) == MASK)
+        guard_secrets(n, o, fields, _notifier_home, n.get("name") or n.get("type"), missing)
 
 
 def unmask(new, old):
@@ -208,7 +343,7 @@ def unmask_notifiers(new_list, old_list):
 def safe_error(e):
     """Felmeddelande utan adresser (de kan innehålla nycklar)."""
     text = str(e) or type(e).__name__
-    return re.sub(r"https?://\S+", "<url>", text)[:500]
+    return re.sub(r"\b[a-z][a-z0-9+]*://\S+", "<url>", text)[:500]
 
 
 def cam_or_404(name):
@@ -246,14 +381,13 @@ async def check_update(force=False):
         if data["latest"]:
             data["newer"] = _ver(data["latest"]) > _ver(APP_VERSION)
     except Exception as e:
-        data["error"] = str(e) or type(e).__name__
+        data["error"] = safe_error(e)
     _update.update(checked=time.time(), data=data)
     return data
 
 
 # ------------------------------------------------------------------ start
 
-@app.on_event("startup")
 async def startup():
     storage.init()
     calibration_mod.init_db()
@@ -262,6 +396,9 @@ async def startup():
         apply_timezone(config.get("timezone") or "UTC")
     except Exception as e:
         log.warning("Ogiltig tidszon %s: %s", config.get("timezone"), e)
+    dispatcher.load()
+    if config.damaged:
+        return          # låst: inget får köra med eller skriva över inställningarna
     if unlocked():
         def unlock(d):
             d["auth"]["allowed_users"] = []
@@ -300,6 +437,7 @@ async def startup():
     asyncio.create_task(dispatcher.loop())
     await streams.start()
     asyncio.create_task(update_loop())
+    await watch.resume()
 
 
 LIVE_SOCKETS = set()            # öppna liveströmmar, stängs vid avstängning
@@ -307,7 +445,6 @@ PLAYBACKS = collections.deque(maxlen=10)   # senaste uppspelningarna, för råda
 SHUTTING_DOWN = False
 
 
-@app.on_event("shutdown")
 async def shutdown():
     """Stänger liveströmmar och go2rtc så att containern stoppar direkt (uvicorn väntar annars på öppna anslutningar)."""
     global SHUTTING_DOWN
@@ -323,17 +460,35 @@ async def shutdown():
         pass
 
 
+def csp(request):
+    """Bara SynoArgus egna filer får köras, och ingen annan sida får visa SynoArgus i en ram."""
+    host = net_host(base_url(request))
+    return ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            f"media-src 'self' blob:; connect-src 'self' ws://{host} wss://{host}; object-src 'none'; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.middleware("http")
 async def headers(request, call_next):
     lg = request.headers.get("x-lang")
     token = i18n.request_lang.set(lg if lg in ("sv", "en") else None)
+    path = request.url.path
     try:
-        resp = await call_next(request)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not is_webhook(path) and not from_own_page(request):
+            log.info("Stoppade %s %s från en annan sida", request.method, path)
+            resp = JSONResponse({"detail": tr("Ändringen kom från en annan sida än SynoArgus och stoppades. Använder du "
+                                              "en egen adress? Skriv den som adress till SynoArgus under Inställningar.")},
+                                status_code=403)
+        else:
+            resp = await call_next(request)
     finally:
         i18n.request_lang.reset(token)
     resp.headers["X-Robots-Tag"] = "noindex"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    resp.headers["Content-Security-Policy"] = csp(request)
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/") and "cache-control" not in resp.headers:
@@ -344,6 +499,7 @@ async def headers(request, call_next):
 # ------------------------------------------------------------------ anrop från Surveillance Station / Homey
 
 def check_token(token):
+    check_config()
     if not config.get("setup_done"):
         raise err(409, "Installationen är inte klar")
     if not hmac.compare_digest(str(token).encode(), str(config.get("trigger_token")).encode()):
@@ -411,7 +567,7 @@ async def state(request: Request):
         "evaluating": evaluator.running if ok else False,
         "watch": watch.running() if ok else None,
         "dsm_login": a.get("dsm_login", True), "unlocked": unlocked(),
-        "sso": bool(a["sso"].get("enabled") and a["sso"].get("issuer") and a["sso"].get("client_id")),
+        "sso": auth.sso_enabled(config), "https": is_https(request), "config_error": config.damaged,
     }
 
 
@@ -421,14 +577,24 @@ async def set_language(request: Request, body: dict = Body(...)):
     lg = body.get("language")
     if lg not in ("sv", "en"):
         raise HTTPException(400, "sv | en")
+    check_config()
     if config.get("setup_done"):
         require(request)
+    elif not auth.is_private(client_ip(request)):
+        raise err(403, "Installationen kan bara göras från hemnätet")
     config.update(lambda d: d.__setitem__("language", lg))
     return {"ok": True}
 
 
 @app.post("/api/setup")
 async def setup(request: Request, body: dict = Body(...)):
+    """Bara en installation i taget: den andra väntar och får sedan veta att det redan är klart."""
+    async with _setup_lock:
+        return await _setup(request, body)
+
+
+async def _setup(request, body):
+    check_config()
     if config.get("setup_done"):
         raise err(409, "Redan installerad")
     if not auth.is_private(client_ip(request)):
@@ -439,10 +605,11 @@ async def setup(request: Request, body: dict = Body(...)):
         raise err(400, "Adressen måste börja med http:// eller https://")
     s = {"url": url, "user": (syn.get("user") or "").strip(), "password": syn.get("password") or "",
          "verify_tls": bool(syn.get("verify_tls")), "quality": syn.get("quality") or "high"}
-    if too_many("ip:" + client_ip(request)):
+    keys, _ = login_keys(request)
+    if too_many(*keys):
         raise err(429, "För många försök, vänta 5 minuter")
-    before = config.get("synology")
-    config.update(lambda d: d["synology"].update(s))
+    stamp = failed(*keys)
+    ss.override = {**config.get("synology"), **s}       # sparas först när allt fungerar
     ss.reset()
     try:
         try:
@@ -460,14 +627,15 @@ async def setup(request: Request, body: dict = Body(...)):
                 raise err(400, "Ditt DSM-konto: {e}", e=e)
         else:
             login_user = s["user"]
-    except HTTPException:
-        failed("ip:" + client_ip(request))
-        config.update(lambda d: d.__setitem__("synology", before))   # spara inget förrän det fungerar
+    except BaseException:
+        ss.override = None
         ss.reset()
         raise
+    forgive(stamp, *keys)
     tz = (body.get("timezone") or "").strip()
 
     def finish(d):
+        d["synology"].update(s)
         d["setup_done"] = True
         d["auth"]["allowed_users"] = [login_user]
         d["public_url"] = d.get("public_url") or base_url(request)
@@ -482,30 +650,54 @@ async def setup(request: Request, body: dict = Body(...)):
         except Exception:
             tz = ""
     config.update(finish)
+    ss.override = None
     resp = JSONResponse({"ok": True, "cameras": len(cams), "user": login_user})
     set_session(resp, request, login_user, "dsm")
     return resp
 
 
+_login_time = {"s": 0.0}       # hur länge ett nekat försök brukar ta hos DSM
+
+
 @app.post("/api/login")
 async def login(request: Request, body: dict = Body(...)):
-    user = str(body.get("user") or "").strip()
-    keys = ("ip:" + client_ip(request), "user:" + user.lower())
-    if too_many(*keys):
+    check_config()
+    user = str(body.get("user") or "").strip()[:200]
+    keys, dsm = login_keys(request, user)
+    if too_many(*keys, dsm):
         raise err(429, "För många försök, vänta 5 minuter")
     if not config.get("auth", "dsm_login"):
         raise err(400, "Inloggning med DSM-konto är avstängd, använd SSO")
-    if not auth.user_allowed(config, user):
-        failed(*keys)
-        raise err(403, "Kontot har inte behörighet till SynoArgus")
+    stamp = failed(*keys)
+    # Samma svar, och ungefär samma väntan, vare sig kontot finns, är tillåtet eller har fel lösenord
+    wrong = err(401, "Fel användarnamn eller lösenord. Stämmer uppgifterna kan kontot sakna behörighet eller vara "
+                     "spärrat: orsaken står i loggen.")
+    if not user or not user.isprintable() or not auth.user_allowed(config, user):
+        log.info("Inloggning nekad: %r finns inte bland tillåtna konton", user)
+        await asyncio.sleep(_login_time["s"])
+        raise wrong
     syn = config.get("synology")
+    dsm_stamp = failed(dsm)
+    t0 = time.time()
     try:
-        await dsm_login_check(syn["url"], bool(syn.get("verify_tls")), user, body.get("password") or "",
-                              body.get("otp") or None)
+        await dsm_login_check(syn["url"], bool(syn.get("verify_tls")), user, str(body.get("password") or ""),
+                              str(body.get("otp") or "") or None)
     except SynologyError as e:
-        if e.code not in (0, 403):
-            failed(*keys)
-        raise HTTPException(428 if e.code == 403 else (502 if e.code == 0 else 401), str(e))
+        if e.code in (0, 403):          # NAS:en svarar inte, eller rätt lösenord men engångskod behövs
+            forgive(stamp, *keys)
+            forgive(dsm_stamp, dsm)
+            raise HTTPException(428 if e.code == 403 else 502, str(e))
+        _login_time["s"] = min(3.0, 0.5 * _login_time["s"] + 0.5 * (time.time() - t0)) or 0.0
+        log.warning("Inloggning nekad för %s: %s", user, e)
+        if e.code == 404:
+            raise HTTPException(401, str(e))
+        raise wrong
+    except BaseException:
+        forgive(stamp, *keys)
+        forgive(dsm_stamp, dsm)
+        raise
+    forgive(stamp, *keys)
+    forgive(dsm_stamp, dsm)
     resp = JSONResponse({"ok": True, "user": user})
     set_session(resp, request, user, "dsm")
     return resp
@@ -516,7 +708,8 @@ async def sso_login(request: Request):
     try:
         url, cookie = await auth.sso_start(config)
     except Exception as e:
-        return RedirectResponse(f"/?fel={type(e).__name__}", status_code=302)
+        log.warning("SSO kunde inte startas: %s", safe_error(e))
+        return RedirectResponse("/?fel=sso", status_code=302)
     resp = RedirectResponse(url, status_code=302)
     resp.set_cookie(auth.STATE_COOKIE, cookie, max_age=600, httponly=True, samesite="lax", secure=is_https(request))
     return resp
@@ -529,9 +722,10 @@ async def sso_callback(request: Request, code: str = "", state: str = "", error:
     try:
         user = await auth.sso_finish(config, code, state, request.cookies.get(auth.STATE_COOKIE))
     except Exception as e:
-        log.warning("SSO misslyckades: %s", e)
+        log.warning("SSO misslyckades: %s", safe_error(e))
         return RedirectResponse("/?fel=sso", status_code=302)
-    if not auth.user_allowed(config, user):
+    if not user.isprintable() or not auth.user_allowed(config, user):
+        log.info("SSO nekad: %r finns inte bland tillåtna konton", user)
         return RedirectResponse("/?fel=behorighet", status_code=302)
     resp = RedirectResponse("/", status_code=302)
     resp.delete_cookie(auth.STATE_COOKIE)
@@ -546,6 +740,45 @@ async def logout():
     return resp
 
 
+@app.post("/api/logout-all")
+async def logout_all(request: Request):
+    """Loggar ut alla enheter, även den här. Pågående livebilder stängs."""
+    user = require(request)
+    config.update(lambda d: d.__setitem__("session_epoch", int(d.get("session_epoch") or 0) + 1))
+    log.info("%s loggade ut alla enheter", user)
+    for ws in list(LIVE_SOCKETS):
+        try:
+            await ws.close(code=4401)
+        except Exception:
+            pass
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.SESSION_COOKIE)
+    return resp
+
+
+@app.post("/api/token/rotate")
+async def token_rotate(request: Request):
+    """Ny nyckel till alla webhooks. Reglerna i Surveillance Station uppdateras om kontot får göra det."""
+    user = require(request)
+    old_token = config.get("trigger_token")
+    config.update(lambda d: d.__setitem__("trigger_token", secrets.token_urlsafe(24)))
+    log.info("%s bytte nyckeln till webhooks", user)
+    updated, failed_rules, error = [], [], None
+    for name in config.get("cameras") or {}:
+        try:
+            r = await actionrule_post(name, request, {"action": "update"})
+            if r.get("updated"):
+                updated.append(name)
+        except Exception as e:
+            failed_rules.append(name)
+            error = error or (e.detail if isinstance(e, HTTPException) else safe_error(e))
+            if isinstance(e, HTTPException) and e.status_code == 403:       # kontot får inte: samma för alla
+                failed_rules = list(config.get("cameras") or {})
+                break
+    return {"ok": True, "changed": config.get("trigger_token") != old_token, "updated": updated,
+            "failed": failed_rules, "error": error}
+
+
 # ------------------------------------------------------------------ inställningar
 
 @app.get("/api/config")
@@ -556,7 +789,8 @@ async def get_config(request: Request):
         "types": {"common": COMMON_TYPES, "all": COCO_TYPES, "names": TYPE_NAMES_SV, "groups": TYPE_GROUPS},
         "models": detector.status()["available"],
         "mode": modes.info(),
-        "trigger_base": base_url(request),
+        "trigger_base": app_base(request),
+        "sso_verify_tls": auth.sso_verify_tls(config),
     }
 
 
@@ -566,6 +800,8 @@ def validate_auth(request, a):
         raise err(400, "Du ({me}) måste finnas med bland tillåtna konton", me=me)
     if not a.get("dsm_login") and not (a.get("sso") or {}).get("enabled"):
         raise err(400, "Minst ett inloggningssätt måste vara på")
+    if not a.get("dsm_login") and config.get("auth", "dsm_login") and session_method(request) != "sso":
+        raise err(400, "Logga in med SSO först. Då vet du att det fungerar innan DSM-inloggningen stängs av.")
 
 
 @app.put("/api/settings")
@@ -579,7 +815,15 @@ async def put_settings(request: Request, body: dict = Body(...)):
         validate.settings(new, {m["name"] for m in detector.status()["available"]})
     except validate.Invalid as e:
         raise invalid(e)
+    guard_settings(deepcopy(body), old)
     if "auth" in new:
+        was, sso = old["auth"].get("sso", {}), new["auth"].get("sso")
+        if sso:
+            sso = new["auth"]["sso"] = {**was, **sso}
+            if sso["enabled"] and sso["issuer"] != was.get("issuer") and not sso["issuer"].startswith("https://"):
+                raise err(400, "Adressen till SSO-servern måste börja med https://")
+            if sso["enabled"] and not was.get("enabled") and sso.get("verify_tls") is None:
+                sso["verify_tls"] = True
         validate_auth(request, {**old["auth"], **new["auth"]})
     if "timezone" in new:
         try:
@@ -631,6 +875,7 @@ async def export_settings(request: Request, secrets: int = 1):
     require(request)
     d = config.get()
     d.pop("secret", None)
+    d.pop("session_epoch", None)
     if not secrets:
         d = masked(d, export=True)
     d["_synoargus"] = {"version": APP_VERSION, "exported": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -639,16 +884,19 @@ async def export_settings(request: Request, secrets: int = 1):
     return JSONResponse(d, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-@app.post("/api/import")
-async def import_settings(request: Request, body: dict = Body(...)):
-    require(request)
+def _import_plan(request, body):
+    """Läser en exporterad fil. Returnerar (det som ska sparas, namn på det som saknar lösenord). Sparar inget."""
+    body = deepcopy(body)
     if "_synoargus" not in body or not isinstance(body.get("cameras"), dict):
         raise err(400, "Filen är inte en SynoArgus-export")
     old = config.get()
+    missing = []
     keep = ("language", "timezone", "synology", "auth", "detector", "defaults", "storage", "overview", "public_url",
             "modes", "mode_auto", "trigger_token")
     try:
         notis = validate.notifier_list(body.get("notifiers") or [], notifiers.KINDS)
+        guard_notifiers(notis, old.get("notifiers"), missing)
+        guard_settings(body, old, missing)
         notis = unmask_notifiers(notis, old.get("notifiers"))
         notis = [{**notifiers.new_notifier(n["type"]), **n} for n in notis]
         new = unmask({k: v for k, v in body.items() if k in keep}, old)
@@ -664,6 +912,8 @@ async def import_settings(request: Request, body: dict = Body(...)):
             cams[cname] = {**camera_defaults(cname), **validate.camera(c, COCO_TYPES), "name": cname}
             if cams[cname].get("stream_url") == MASK:
                 cams[cname]["stream_url"] = ((old.get("cameras") or {}).get(cname) or {}).get("stream_url", "")
+            if cams[cname].get("stream_url") and not net.stream_ok(cams[cname]["stream_url"]):
+                raise validate.Invalid("stream_url")
         new["cameras"] = cams
         new["notifiers"] = notis
         if isinstance(body.get("watches"), dict):
@@ -682,8 +932,46 @@ async def import_settings(request: Request, body: dict = Body(...)):
     me = current_user(request)
     if a.get("allowed_users") and me.lower() not in [u.lower() for u in a["allowed_users"]]:
         a["allowed_users"].append(me)  # lås inte ute den som importerar
-    if not a.get("dsm_login") and not (a.get("sso") or {}).get("enabled"):
+    if not a.get("dsm_login") and (not a["sso"].get("enabled") or session_method(request) != "sso"):
         a["dsm_login"] = True
+    return new, missing
+
+
+def _import_summary(old, new, missing):
+    """Vad en import ändrar, så att det går att se innan det sparas."""
+    sections = []
+    for k in ("synology", "auth", "detector", "defaults", "storage", "overview", "public_url", "language", "timezone",
+              "modes", "mode_auto"):
+        if k in new and ({**old[k], **new[k]} if isinstance(new[k], dict) else new[k]) != old[k]:
+            sections.append(k)
+
+    def diff(a, b):
+        return {"add": [x for x in b if x not in a], "remove": [x for x in a if x not in b],
+                "change": [x for x in b if x in a and a[x] != b[x]]}
+    na = {n["id"]: n for n in old.get("notifiers") or []}
+    nb = {n["id"]: n for n in new["notifiers"]}
+    names = {**na, **nb}
+
+    def target(n):
+        o = net.origin(n.get("url") if n["type"] == "webhook" else n.get("server") if n["type"] == "ntfy" else "")
+        return n.get("host") or o[1] or ""
+    nd = {k: [{"name": names[i].get("name") or names[i]["type"], "type": names[i]["type"], "to": target(names[i])}
+              for i in v] for k, v in diff(na, nb).items()}
+    nas = {**old["synology"], **new.get("synology", {})}
+    return {"preview": True, "sections": sections, "cameras": diff(old.get("cameras") or {}, new["cameras"]),
+            "watches": diff(old.get("watches") or {}, new.get("watches", old.get("watches") or {})), "notifiers": nd,
+            "missing": missing, "nas": {"from": old["synology"]["url"], "to": nas["url"]},
+            "users": {"from": old["auth"]["allowed_users"], "to": new["auth"]["allowed_users"]},
+            "token": "trigger_token" in new and new["trigger_token"] != old["trigger_token"]}
+
+
+@app.post("/api/import")
+async def import_settings(request: Request, body: dict = Body(...), preview: int = 0):
+    """Med preview=1 sparas inget: svaret berättar vad som skulle ändras."""
+    require(request)
+    new, missing = _import_plan(request, body)
+    if preview:
+        return _import_summary(config.get(), new, missing)
 
     def apply(d):
         for k, v in new.items():
@@ -696,12 +984,14 @@ async def import_settings(request: Request, body: dict = Body(...)):
             d["mode"]["current"] = d["modes"][0]["id"]
     config.update(apply)
     ss.reset()
+    streams.refresh_soon()
     try:
         apply_timezone(config.get("timezone") or "UTC")
     except Exception:
         pass
     asyncio.create_task(asyncio.to_thread(engine.ensure_model))
-    return {"ok": True, "cameras": len(new.get("cameras") or {}), "notifiers": len(notis)}
+    return {"ok": True, "cameras": len(new.get("cameras") or {}), "notifiers": len(new["notifiers"]),
+            "missing": missing}
 
 
 @app.get("/api/ss/cameras")
@@ -725,6 +1015,8 @@ async def put_camera(name: str, request: Request, body: dict = Body(...)):
     clean.pop("action_rule", None)
     if clean.get("stream_url") == MASK:
         clean.pop("stream_url")
+    if clean.get("stream_url") and not await asyncio.to_thread(net.stream_ok, clean["stream_url"]):
+        raise invalid(validate.Invalid("stream_url"))
 
     def apply(d):
         cam = d["cameras"].get(name) or camera_defaults(name, clean.get("ss_id"))
@@ -740,14 +1032,21 @@ async def put_camera(name: str, request: Request, body: dict = Body(...)):
 @app.delete("/api/cameras/{name}")
 async def delete_camera(name: str, request: Request):
     require(request)
+    cam = cam_or_404(name)
     if watch.running() == name:
         await watch.stop("manuellt")
+    await calib.remove(name)
+    # notifieringar som bara gäller kameran ändras inte: utan kamera skulle de gälla alla kameror
+    only = [n.get("name") or n["type"] for n in config.get("notifiers") or [] if name in (n.get("cameras") or [])]
     config.update(lambda d: (d["cameras"].pop(name, None), d.setdefault("watches", {}).pop(name, None)))
+    engine.state.pop(name, None)
+    _md_cache.pop(name, None)
+    streams.refresh_soon()
     try:
         evaluator.delete(name)          # kamerans sparade utvärdering
     except RuntimeError:
         pass
-    return {"ok": True}
+    return {"ok": True, "notifiers": only, "rule": bool(cam.get("action_rule"))}
 
 
 def _jpeg(img, q=85):
@@ -820,7 +1119,7 @@ async def models_evaluate(request: Request, body: dict = Body(default={})):
     # det som är valt under Beräkning just nu, även om det inte är sparat
     device = str(body.get("device") or config.get("detector", "device") or "AUTO").upper()
     if device not in ("AUTO", "CPU", "GPU"):
-        raise err(400, "Ogiltigt värde: {f}", f="device")
+        raise err(400, "Ogiltigt värde: {field}", field="device")
     devices = ["CPU", "GPU"] if body.get("compare_devices") else [device]
     if evaluator.running:
         raise HTTPException(409, tr("En utvärdering pågår redan"))
@@ -988,7 +1287,7 @@ async def _login_notice(fail):
     if fail:
         why = str(SynologyError(fail["code"], auth=True)) if fail["code"] else tr("NAS:en svarar inte")
         text = tr("SynoArgus kan inte logga in i Surveillance Station: {why}. Larm och bevakning fungerar inte "
-                  "förrän det är löst. Kontrollera användare och lösenord under Inställningar > Övrigt.", why=why)
+                  "förrän det är löst. Kontrollera användare och lösenord under Inställningar > Anslutning.", why=why)
     else:
         text = tr("SynoArgus är inloggad i Surveillance Station igen.")
     event = {"camera": "Surveillance Station", "types": [], "detections": [], "event_id": None, "lang": lang(),
@@ -1044,8 +1343,9 @@ async def overview(request: Request):
 @app.websocket("/api/live/ws")
 async def live_ws(ws: WebSocket, cam: str = ""):
     """Liveström (fMP4 över WebSocket) från go2rtc, bara för inloggade."""
-    p = auth.verify(config.get("secret"), ws.cookies.get(auth.SESSION_COOKIE, ""))
-    if not config.get("setup_done") or not p or not auth.user_allowed(config, p["u"]):
+    user = auth.session_user(config, ws.cookies.get(auth.SESSION_COOKIE, ""))
+    if config.damaged or not config.get("setup_done") or not user or not auth.user_allowed(config, user) \
+            or not from_own_page(ws):       # en annan sida får inte visa kamerorna med din inloggning
         await ws.close(code=4401)
         return
     if not streams.available:
@@ -1250,58 +1550,73 @@ async def _rec_fetch(rec_id, offset, length, log_entry, expected=None):
     expected = length if expected is None else expected
     key = f"{int(rec_id)}_{int(round(offset * 10))}_{int(length)}"
     path = os.path.join(REC_CACHE_DIR, key + ".mp4")
-    lock = _rec_locks.setdefault(key, asyncio.Lock())
-    async with lock:
-        if os.path.exists(path):
-            os.utime(path)
-            info = _REC_INFO.get(path)
-            log_entry.update(status="cached", bytes=os.path.getsize(path))
-            if info:
-                log_entry.update(duration_s=info.get("duration_s"), short=info.get("short", False))
-            return path
-        _rec_cache_clean()
-        absolute = REC_MODE["mode"] == "absolute"
-        play_ms = (offset + length) * 1000 if absolute else length * 1000
-        tmp = path + ".part"
-        await _download(rec_id, offset * 1000, play_ms, tmp, log_entry)
-        if not log_entry["bytes"]:
-            os.remove(tmp)
-            raise RuntimeError(tr("Ingen inspelning"))
-        info = mp4info.inspect(tmp)
-        short = mp4info.is_short(info, expected)
-        if short and offset >= 5 and REC_MODE["mode"] is None:
-            alt = path + ".alt"
+    lock, users = _rec_locks.get(key) or (asyncio.Lock(), [0])
+    _rec_locks[key] = (lock, users)
+    users[0] += 1
+    try:
+        async with lock:
+            return await _rec_fetch_locked(rec_id, offset, length, log_entry, expected, path)
+    finally:
+        users[0] -= 1
+        if not users[0]:
+            _rec_locks.pop(key, None)
+        if os.path.exists(path + ".part") and not lock.locked():       # avbruten hämtning
             try:
-                await _download(rec_id, offset * 1000, (offset + length) * 1000, alt, cap=REC_TRY_CAP)
-                ainfo = mp4info.inspect(alt)
-                if not mp4info.is_short(ainfo, expected):
-                    os.replace(alt, tmp)
-                    info, short = ainfo, False
-                    REC_MODE["mode"] = "absolute"
-                    log.info("Surveillance Station tolkar playTimeMs som slutpunkt – används från och med nu")
-                else:
-                    REC_MODE["mode"] = "broken"
-            except _TooBig:
+                os.remove(path + ".part")
+            except OSError:
+                pass
+
+
+async def _rec_fetch_locked(rec_id, offset, length, log_entry, expected, path):
+    if os.path.exists(path):
+        os.utime(path)
+        info = _REC_INFO.get(path)
+        log_entry.update(status="cached", bytes=os.path.getsize(path))
+        if info:
+            log_entry.update(duration_s=info.get("duration_s"), short=info.get("short", False))
+        return path
+    _rec_cache_clean()
+    absolute = REC_MODE["mode"] == "absolute"
+    play_ms = (offset + length) * 1000 if absolute else length * 1000
+    tmp = path + ".part"
+    await _download(rec_id, offset * 1000, play_ms, tmp, log_entry)
+    if not log_entry["bytes"]:
+        os.remove(tmp)
+        raise RuntimeError(tr("Ingen inspelning"))
+    info = mp4info.inspect(tmp)
+    short = mp4info.is_short(info, expected)
+    if short and offset >= 5 and REC_MODE["mode"] is None:
+        alt = path + ".alt"
+        try:
+            await _download(rec_id, offset * 1000, (offset + length) * 1000, alt, cap=REC_TRY_CAP)
+            ainfo = mp4info.inspect(alt)
+            if not mp4info.is_short(ainfo, expected):
+                os.replace(alt, tmp)
+                info, short = ainfo, False
+                REC_MODE["mode"] = "absolute"
+                log.info("Surveillance Station tolkar playTimeMs som slutpunkt – används från och med nu")
+            else:
                 REC_MODE["mode"] = "broken"
-            except Exception as e:
-                log.warning("Provhämtning av inspelning: %s", e)
-            finally:
-                if os.path.exists(alt):
-                    os.remove(alt)
-            if REC_MODE["mode"] == "broken":
-                log.warning("Surveillance Station skickar bara %s s av inspelningsbitar mitt i inspelningar",
-                            info.get("duration_s"))
-        elif not short and offset > length and info.get("duration_s") and REC_MODE["mode"] is None:
-            REC_MODE["mode"] = "relative"
-        trimmed = mp4info.trim(tmp, info)
-        os.replace(tmp, path)
-        info = {**info, "short": short}
-        _REC_INFO[path] = info
-        log_entry.update(status="fetched", duration_s=info.get("duration_s"), short=short,
-                         mode=REC_MODE["mode"] or "relative", bytes=os.path.getsize(path))
-        if trimmed:
-            log_entry["trimmed"] = trimmed
-    _rec_locks.pop(key, None)
+        except _TooBig:
+            REC_MODE["mode"] = "broken"
+        except Exception as e:
+            log.warning("Provhämtning av inspelning: %s", e)
+        finally:
+            if os.path.exists(alt):
+                os.remove(alt)
+        if REC_MODE["mode"] == "broken":
+            log.warning("Surveillance Station skickar bara %s s av inspelningsbitar mitt i inspelningar",
+                        info.get("duration_s"))
+    elif not short and offset > length and info.get("duration_s") and REC_MODE["mode"] is None:
+        REC_MODE["mode"] = "relative"
+    trimmed = mp4info.trim(tmp, info)
+    os.replace(tmp, path)
+    info = {**info, "short": short}
+    _REC_INFO[path] = info
+    log_entry.update(status="fetched", duration_s=info.get("duration_s"), short=short,
+                     mode=REC_MODE["mode"] or "relative", bytes=os.path.getsize(path))
+    if trimmed:
+        log_entry["trimmed"] = trimmed
     return path
 
 
@@ -1323,15 +1638,24 @@ def _range_response(path, range_header, headers, log_entry=None):
         if start > end or start >= size:
             return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
         status = 206
-    with open(path, "rb") as f:
-        f.seek(start)
-        data = f.read(end - start + 1)
-    h = {**headers, "Accept-Ranges": "bytes", "Content-Length": str(len(data))}
+    f = open(path, "rb")        # öppnas direkt: filen kan rensas medan den skickas
+    f.seek(start)
+    length = end - start + 1
+    h = {**headers, "Accept-Ranges": "bytes", "Content-Length": str(length)}
     if status == 206:
         h["Content-Range"] = f"bytes {start}-{end}/{size}"
     if log_entry is not None:
-        log_entry["sent"] = log_entry.get("sent", 0) + len(data)
-    return Response(data, status_code=status, headers=h, media_type="video/mp4")
+        log_entry["sent"] = log_entry.get("sent", 0) + length
+
+    def chunks(left=length):
+        with f:
+            while left > 0:
+                data = f.read(min(left, 256 * 1024))
+                if not data:
+                    return
+                left -= len(data)
+                yield data
+    return StreamingResponse(chunks(), status_code=status, headers=h, media_type="video/mp4")
 
 
 # ------------------------------------------------------------------ test av hämtningsvarianter (Rådata)
@@ -1523,7 +1847,7 @@ async def watch_webhook(token: str = "", camera: str = "", action: str = "status
 async def watches_get(request: Request):
     require(request)
     return {"watches": config.get("watches") or {}, "defaults": watch_mod.defaults(), "status": watch.status(),
-            "calibration": calib.active(), "base": (config.get("public_url") or base_url(request)).rstrip("/"),
+            "calibration": calib.active(), "base": app_base(request),
             "token": config.get("trigger_token")}
 
 
@@ -1627,6 +1951,8 @@ async def calibration_post(name: str, request: Request, body: dict = Body(...)):
                                          "ts": time.time()})
             else:
                 b = run["before"] or {}
+                if b.get("sensitivity") is None or b.get("threshold") is None:
+                    raise err(400, "Ogiltiga värden")
                 await save_motion(cam, b["sensitivity"], b["threshold"])
                 calib.set_applied(name, None)
         else:
@@ -1636,8 +1962,11 @@ async def calibration_post(name: str, request: Request, body: dict = Body(...)):
             raise err(409, "En bevakning pågår på {cam}. Bevakning och kalibrering kan inte köras samtidigt.",
                       cam=e.args[0][6:])
         raise err(409, "En kalibrering pågår redan på {cam}. Stoppa den eller vänta tills den är klar.", cam=e.args[0])
-    except ValueError:
-        raise err(409, "En kalibrering pågår redan")
+    except calibration_mod.NoValues:
+        raise err(400, "Surveillance Station lämnade ingen känslighet och tröskel för kameran, så det finns inget att "
+                       "kalibrera. Kontrollera att rörelsedetekteringen sköts av Surveillance Station.")
+    except (TypeError, ValueError):
+        raise err(400, "Ogiltiga värden")
     except HTTPException:
         raise
     except Exception as e:
@@ -1718,7 +2047,7 @@ def _mask_rules(obj):
 
 def _trigger_url(request, name):
     from urllib.parse import quote
-    base = (config.get("public_url") or base_url(request)).rstrip("/")
+    base = app_base(request)
     return f"{base}/api/trigger/{quote(name, safe='')}?token={quote(config.get('trigger_token'), safe='')}"
 
 
@@ -1870,6 +2199,8 @@ async def actionrule_post(name: str, request: Request, body: dict = Body(default
         if created and len(after - before) != 1:
             raise err(502, "Regeln skapades inte som en ny regel. Kontrollera Action Rules i Surveillance Station.")
         found = [r for r in (_rule_summary(x, name, url, cam_id) for x in rules) if r and r["current"]]
+        if not found and action == "update" and not result["updated"]:
+            return {"ok": True, **result, "confirmed": True, "rules": []}       # kameran har ingen regel att uppdatera
         if not found:
             raise err(502, "Surveillance Station tog emot anropet men regeln syns inte. Skapa den manuellt.")
         if created:
@@ -1894,13 +2225,15 @@ async def put_notifiers(request: Request, body: list = Body(...)):
     require(request)
     old = {n["id"]: n for n in config.get("notifiers") or []}
     out = []
+    body = deepcopy(body)
     try:
         validate.notifier_list(body, notifiers.KINDS)
-    except validate.Invalid:
-        raise err(400, "Okänd typ av notifiering")
+    except validate.Invalid as e:
+        raise invalid(e) if e.args[0] != "notifiers" else err(400, "Okänd typ av notifiering")
+    guard_notifiers(body, list(old.values()))
     for n in body:
         base = notifiers.new_notifier(n["type"])
-        if n.get("id") in old:
+        if n.get("id") in old and old[n["id"]]["type"] == n["type"]:
             base = old[n["id"]]
         merged = {**base, **unmask(n, old.get(n.get("id"), {}))}
         out.append(merged)
@@ -1924,12 +2257,13 @@ async def test_notifier(nid: str, request: Request):
     return {"ok": True}
 
 
+
 # ------------------------------------------------------------------ historik och status
 
 @app.get("/api/events")
 async def events(request: Request, before: int = 0, camera: str = "", alarms: int = 1, limit: int = 40):
     require(request)
-    return {"events": storage.list_events(min(limit, 200), before or None, camera or None, bool(alarms))}
+    return {"events": storage.list_events(max(1, min(limit, 200)), before or None, camera or None, bool(alarms))}
 
 
 @app.delete("/api/events")

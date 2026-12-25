@@ -126,7 +126,8 @@ class ModelEvaluator:
         job["running"] = False
         job.pop("cancelling", None)
         job["finished"] = time.time()
-        self._save(job)
+        if job["camera"] in (self.cfg.get("cameras") or {}):      # kameran kan ha tagits bort under tiden
+            self._save(job)
 
     def _one(self, cam, img, model, device):
         det = Detector(*self.model_dirs)

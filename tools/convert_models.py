@@ -4,6 +4,10 @@ Runs as a separate container (see docker-compose.yml). Reads /in/*.pt and writes
 /out/<name>/ (mounted as ./data/models). Models that already exist are skipped.
 SynoArgus picks up new models automatically; choose them under Settings > AI.
 
+A .pt file can run any program when it is loaded. Each file is therefore checked first (check_model.py), and a file
+that wants anything else than an ordinary model is refused. Only use models from sources you trust.
+TRUST_MODELS=1 skips the check.
+
 Note: Ultralytics models are licensed AGPL-3.0. Using them is your own choice.
 """
 import glob
@@ -12,9 +16,12 @@ import os
 import shutil
 import sys
 
+import check_model
+
 IN = sys.argv[1] if len(sys.argv) > 1 else "/in"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "/out"
 IMGSZ = int(os.environ.get("IMGSZ", "640"))
+TRUST = os.environ.get("TRUST_MODELS", "").strip().lower() in ("1", "true", "yes")
 INT8 = os.environ.get("INT8", "1") not in ("0", "false", "no")
 
 
@@ -40,6 +47,8 @@ for pt in pts:
         log(f"{name}: already converted, skipping")
         continue
     try:
+        if not TRUST:
+            check_model.check(pt)
         local = os.path.join(work, os.path.basename(pt))
         shutil.copy(pt, local)  # export writes next to the .pt file; /in may be read-only
         model = YOLO(local)

@@ -250,22 +250,22 @@ async function renderOverview() {
   main.innerHTML = `
   <div class="ov">
     <div class="row ov-head"><h2 style="margin:0">${t('Översikt')}</h2>
-      <div class="chips" id="ovLayouts">${Object.keys(LAYOUTS).map(k => `<button class="chip ${k === layout ? 'on' : ''}" data-l="${k}" title="${k === '1x1' ? '1' : k.replace('x', ' × ')}">${layoutIcon(k)}<span>${k === '1x1' ? '1' : k.replace('x', ' × ')}</span></button>`).join('')}</div>
+      <div class="chips" id="ovLayouts">${Object.keys(LAYOUTS).map(k => `<button class="chip ${k === layout ? 'on' : ''}" data-l="${k}" title="${k === '1x1' ? '1' : k.replace('x', ' × ')}" aria-label="${k === '1x1' ? t('1 kamera') : k.replace('x', ' × ')}">${layoutIcon(k)}<span>${k === '1x1' ? '1' : k.replace('x', ' × ')}</span></button>`).join('')}</div>
       <div class="row" id="ovPager"></div></div>
     ${canLive ? '' : `<p class="warnbox">⚠ ${esc(t('Livevideo är inte tillgänglig ({e}). Kamerorna visas som bilder varannan sekund.', { e: !LivePlayer.supported() ? 'MSE' : t(info.live.error || 'go2rtc') }))}</p>`}
     <div class="ov-grid" id="ovGrid"></div>
     <div class="ov-bar">
       <div class="ov-ctrl" id="ovCtrl">
-        <button class="btn ev" data-c="prev" title="${t('Föregående händelse')}">&lt;!</button>
+        <button class="btn ev" data-c="prev" title="${t('Föregående händelse')}" aria-label="${t('Föregående händelse')}">${eventIcon(false)}</button>
         <button class="btn" data-c="-60">−1 min</button><button class="btn" data-c="-10">−10 s</button>
-        <button class="btn" data-c="pause" id="ovPause" title="${t('Pausa / spela')}">⏸</button>
+        <button class="btn" data-c="pause" id="ovPause" title="${t('Pausa / spela')}" aria-label="${t('Pausa / spela')}">⏸</button>
         <button class="btn" data-c="+10">+10 s</button><button class="btn" data-c="+60">+1 min</button>
         <span class="ov-break"></span>
-        <button class="btn ev" data-c="next" title="${t('Nästa händelse')}">!&gt;</button>
+        <button class="btn ev" data-c="next" title="${t('Nästa händelse')}" aria-label="${t('Nästa händelse')}">${eventIcon(true)}</button>
       </div>
       <div class="ov-timerow">
         <button type="button" class="ov-time" id="ovTime" title="${t('Välj datum och tid')}">&nbsp;</button>
-        <form class="ov-goto" id="ovGoto" hidden><input type="datetime-local" step="1" id="ovGotoIn"><button class="btn primary">${t('Gå till')}</button><button type="button" class="btn" id="ovGotoX">${t('Avbryt')}</button></form>
+        <form class="ov-goto" id="ovGoto" hidden><input type="datetime-local" step="1" id="ovGotoIn" aria-label="${t('Välj datum och tid')}"><button class="btn primary">${t('Gå till')}</button><button type="button" class="btn" id="ovGotoX">${t('Avbryt')}</button></form>
         <button class="btn primary" data-c="live" id="ovLive">LIVE</button>
       </div>
       <div class="ov-tlwrap"><div class="ov-tl" id="ovTl"><div class="ov-track" id="ovTrack"></div></div><div class="ov-cursor"></div></div>
@@ -291,10 +291,10 @@ async function renderOverview() {
     // stor skärm: håll rutnätet så lågt att tidslinjen syns utan att scrolla
     grid.style.maxWidth = innerWidth >= 600 ? `max(360px, calc((100vh - 300px) * ${(16 * cols / (9 * rows)).toFixed(3)}))` : '';
     grid.dataset.rows = rows;
-    grid.innerHTML = shown.map(c => `<div class="ov-tile" data-cam="${esc(c)}"><div class="ov-name">${esc(c)}</div>
+    grid.innerHTML = shown.map(c => `<div class="ov-tile" data-cam="${esc(c)}" role="button" tabindex="0" aria-label="${esc(t('Visa {c} i helskärm', { c }))}"><div class="ov-name">${esc(c)}</div>
       <div class="ov-media"><video muted playsinline></video><img alt="" hidden><div class="ov-msg" hidden></div></div></div>`).join('')
       + Array(Math.max(0, slots() - shown.length)).fill('<div class="ov-tile empty"></div>').join('');
-    $('#ovPager').innerHTML = pages() > 1 ? `<button class="btn" data-p="-1">‹</button><span class="small">${t('Sida {a} / {b}', { a: page + 1, b: pages() })}</span><button class="btn" data-p="1">›</button>` : '';
+    $('#ovPager').innerHTML = pages() > 1 ? `<button class="btn" data-p="-1" aria-label="${t('Föregående')}">‹</button><span class="small">${t('Sida {a} / {b}', { a: page + 1, b: pages() })}</span><button class="btn" data-p="1" aria-label="${t('Nästa')}">›</button>` : '';
     $$('.ov-tile[data-cam]', grid).forEach(tile => startTile(tile, tile.dataset.cam, true));
   }
   function msg(tile, text) { const m = tile.querySelector('.ov-msg'); m.hidden = !text; m.textContent = text || ''; }
@@ -341,7 +341,7 @@ async function renderOverview() {
     $('#ovLive').classList.add('primary'); $('#ovPause').textContent = '⏸';
     drawGrid(); scrollTo(now());
   }
-  // får inte alla knappar plats på en rad hamnar <! och !> på en egen rad
+  // får inte alla knappar plats på en rad hamnar händelseknapparna på en egen rad
   const fitCtrl = () => {
     const c = $('#ovCtrl'); if (!c) return;
     c.classList.remove('split');
@@ -370,7 +370,7 @@ async function renderOverview() {
     }
     seek(current() + Number(c));
   });
-  // <! och !>: föregående / nästa larm räknat från där vi är (i live: det senaste)
+  // händelseknapparna: föregående / nästa larm räknat från där vi är (i live: det senaste)
   function eventTimes() {
     const ts = O.evs.filter(e => e.alarm).map(e => e.ts);
     if (info.last_event) ts.push(info.last_event.ts);
@@ -437,10 +437,10 @@ async function renderOverview() {
     const T = O.mode === 'rec' ? Math.round(current()) : null;
     stopTiles();
     const ov = document.createElement('div');
-    ov.className = 'ov-full';
+    ov.className = 'ov-full'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', cam);
     ov.innerHTML = `<div class="ov-full-head"><b>${esc(cam)}</b><span class="ov-time" id="ovFullTime"></span>
-      <span class="ov-zoombtns"><button class="btn" id="ovZout" title="${t('Zooma ut')}">−</button><button class="btn" id="ovZin" title="${t('Zooma in')}">+</button><button class="btn" id="ovZ0" title="${t('Återställ zoom')}">⟲</button></span>
-      <button class="btn" id="ovSound">🔊 <span>${t('Ljud')}</span></button><button class="btn" id="ovClose">✕ <span>${t('Stäng')}</span></button></div>
+      <span class="ov-zoombtns"><button class="btn" id="ovZout" title="${t('Zooma ut')}" aria-label="${t('Zooma ut')}">−</button><button class="btn" id="ovZin" title="${t('Zooma in')}" aria-label="${t('Zooma in')}">+</button><button class="btn" id="ovZ0" title="${t('Återställ zoom')}" aria-label="${t('Återställ zoom')}">⟲</button></span>
+      <button class="btn" id="ovSound" aria-label="${t('Ljud')}">🔊 <span>${t('Ljud')}</span></button><button class="btn" id="ovClose" aria-label="${t('Stäng')}">✕ <span>${t('Stäng')}</span></button></div>
       <div class="ov-tile" data-cam="${esc(cam)}"><div class="ov-media"><div class="ov-zoom"><video playsinline></video><img alt="" hidden></div><div class="ov-msg" hidden></div></div></div>`;
     document.body.appendChild(ov);
     const tile = ov.querySelector('.ov-tile'), video = tile.querySelector('video');
@@ -449,20 +449,32 @@ async function renderOverview() {
     const sound = S.cfg?.overview?.sound !== false;
     if (T) { O.T = T; const p = new RecPlayer(tile, cam, O); O.players.push(p); p.play(T); } else startTile(tile, cam, !sound);
     video.muted = !sound;            // trycket på kameran räknas som tillåtelse att spela ljud
-    const sb = ov.querySelector('#ovSound');
-    video.play().catch(() => { if (!ov.isConnected) return; video.muted = true; sb.classList.remove('primary'); video.play().catch(() => {}); });
-    sb.onclick = () => { video.muted = !video.muted; sb.classList.toggle('primary', !video.muted); if (!video.muted) video.play().catch(() => {}); };
-    sb.classList.toggle('primary', !video.muted);
+    const sb = ov.querySelector('#ovSound'), showSound = () => { sb.classList.toggle('primary', !video.muted); sb.setAttribute('aria-pressed', String(!video.muted)); };
+    video.play().catch(() => { if (!ov.isConnected) return; video.muted = true; showSound(); video.play().catch(() => {}); });
+    sb.onclick = () => { video.muted = !video.muted; showSound(); if (!video.muted) video.play().catch(() => {}); };
+    showSound();
+    let wasFull = false, closed = false;
     const close = () => {
+      if (closed) return; closed = true;
       stopTiles(); try { video.pause(); video.removeAttribute('src'); video.load(); } catch (err) { /* */ }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      ov.remove(); document.removeEventListener('keydown', esc_);
-      if (O.alive) O.mode === 'live' ? drawGrid() : seek(T || current(), O.playing);
+      off(); ov.remove();
+      if (!O.alive) return;
+      O.mode === 'live' ? drawGrid() : seek(T || current(), O.playing);
+      $$('.ov-tile[data-cam]', main).find(x => x.dataset.cam === cam)?.focus({ preventScroll: true });     // tillbaka till rutan man kom från
     };
-    const esc_ = e => { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', esc_);
-    $('#ovClose').onclick = close;
-    stoppers.add(() => { if (ov.isConnected) ov.remove(); });
+    const keys = e => {
+      if (e.key === 'Escape') return close();
+      if (e.key !== 'Tab') return;                       // Tab stannar i helskärmslagret
+      const b = $$('button', ov), i = b.indexOf(document.activeElement);
+      if (e.shiftKey ? i <= 0 : i === b.length - 1) { e.preventDefault(); b[e.shiftKey ? b.length - 1 : 0].focus(); }
+    };
+    // webbläsaren lämnade helskärm (Esc, bakåt, svep): stäng även lagret
+    const fsChange = () => { if (document.fullscreenElement === ov) wasFull = true; else if (wasFull) close(); };
+    const off = () => { document.removeEventListener('keydown', keys); document.removeEventListener('fullscreenchange', fsChange); };
+    document.addEventListener('keydown', keys); document.addEventListener('fullscreenchange', fsChange);
+    $('#ovClose').onclick = close; $('#ovClose').focus();
+    stoppers.add(() => { off(); if (ov.isConnected) ov.remove(); });
     if (ov.requestFullscreen) ov.requestFullscreen().catch(() => { /* fungerar inte överallt */ });
   }
 
@@ -544,6 +556,12 @@ async function renderOverview() {
   initTimeline();
 }
 const OVERVIEW_PRE = 3;
+
+/* klocka med pil: till föregående eller nästa händelse */
+function eventIcon(next) {
+  const bell = '<path d="M7 15v-4a5 5 0 0 1 10 0v4l1.5 2h-13zM10.5 20h3"/>';
+  return `<svg viewBox="0 0 36 24" width="33" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${next ? `${bell}<path d="M26 7l5 5-5 5"/>` : `<path d="M10 7l-5 5 5 5"/><g transform="translate(12 0)">${bell}</g>`}</svg>`;
+}
 
 function layoutIcon(k) {
   const [c, r] = LAYOUTS[k];

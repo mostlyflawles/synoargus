@@ -279,6 +279,7 @@ async function renderWatch() {
 function setWatchPill(cam) {
   const pill = $('#watchPill'); if (!pill) return;
   if (S.state) S.state.watch = cam || null;     // etiketten leder till den kamera som bevakas
+  drawSetNav();
   pill.hidden = !(S.state && S.state.logged_in && cam);
   if (cam) { pill.innerHTML = `👁<span class="n"> ${esc(cam)}</span>`; pill.title = t('Bevakning pågår') + ': ' + cam; }
 }

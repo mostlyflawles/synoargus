@@ -104,10 +104,11 @@ class SurveillanceStation:
         self._client = None
         self._client_key = None
         self.login_fail = None      # {"code", "error", "since", "next", "attempts", "stop"} när inloggningen inte fungerar
+        self.override = None        # obekräftade uppgifter medan installationen provar dem
         self.on_login_change = None  # anropas (fail-dict eller None) när inloggningen slutar/börjar fungera
 
     def _settings(self):
-        s = self.cfg.get("synology")
+        s = self.override or self.cfg.get("synology")
         return s["url"].rstrip("/"), s["user"], s["password"], bool(s.get("verify_tls"))
 
     def _http(self):

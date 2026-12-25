@@ -5,6 +5,7 @@ Ogiltiga värden ger ValueError med fältets namn. Okända fält tas bort.
 import re
 
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}\Z")       # id på notifieringar (hamnar i sidans kod och i adresser)
 
 
 class Invalid(ValueError):
@@ -94,7 +95,8 @@ def camera(body, labels):
         out["modes"] = _strlist(body["modes"], "modes")
     if "stream_url" in body:
         u = _str(body["stream_url"], "stream_url", 1000).strip()
-        if u and u != "********" and not u.startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        if u and u != "********" and (not u.startswith(("rtsp://", "rtsps://", "http://", "https://"))
+                                      or re.search(r"[\x00-\x20\x7f]", u)):
             raise Invalid("stream_url")
         out["stream_url"] = u
     if "zones" in body:
@@ -201,7 +203,9 @@ def settings(new, model_names=None):
                 o["enabled"] = bool(sso["enabled"])
             for k in ("issuer", "client_id", "client_secret", "redirect_url"):
                 if k in sso:
-                    o[k] = _str(sso[k], k, 1000)
+                    o[k] = _str(sso[k], k, 1000).strip()
+            if "verify_tls" in sso:
+                o["verify_tls"] = None if sso["verify_tls"] is None else bool(sso["verify_tls"])
             out["sso"] = o
         new["auth"] = out
     if "mode_auto" in new:
@@ -247,11 +251,17 @@ def settings(new, model_names=None):
 def notifier_list(items, kinds):
     if not isinstance(items, list) or len(items) > 100:
         raise Invalid("notifiers")
+    seen = set()
     for n in items:
         if not isinstance(n, dict) or n.get("type") not in kinds:
             raise Invalid("notifiers")
-        if "id" in n and not isinstance(n["id"], str):
-            raise Invalid("notifiers")
+        if "id" in n:
+            if not isinstance(n["id"], str) or not ID_RE.match(n["id"]) or n["id"] in seen:
+                raise Invalid("id")
+            seen.add(n["id"])
+        for k in ("tls", "verify_tls"):
+            if k in n:
+                n[k] = bool(n[k])
         for k in ("cameras", "types", "modes"):
             if k in n:
                 n[k] = _strlist(n[k], "notifiers")

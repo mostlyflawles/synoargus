@@ -1,7 +1,7 @@
 """Shared test setup: a temporary data folder and stand-ins for FastAPI and httpx.
 
 The tests call the endpoint functions directly, so no web server and no network are needed.
-Only numpy and Pillow have to be installed.
+Only numpy, Pillow and paho-mqtt have to be installed (test_http.py uses the real packages if they are there).
 """
 import os
 import sys

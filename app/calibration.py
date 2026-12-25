@@ -49,6 +49,10 @@ class BusyError(Exception):
     """En kalibrering pågår redan (på kameran i args[0])."""
 
 
+class NoValues(Exception):
+    """Surveillance Station lämnade ingen känslighet och tröskel att utgå från."""
+
+
 def _db():
     con = sqlite3.connect(DB_PATH, timeout=10)
     con.row_factory = sqlite3.Row
@@ -145,6 +149,8 @@ def evaluate(pairs, sens, thr):
 
 def propose(pairs, cur_s, cur_t, lo=1, hi=99):
     """Bästa kandidat inom ±MAX_STEP i steg om STEP. Missa inte fler mål än i dag, minska bruset."""
+    if cur_s is None or cur_t is None:
+        return None
     tgt = [p for p in pairs if p["target"] and p["moving"]]
     noise = [p for p in pairs if not p["target"]]
     r0, n0 = evaluate(pairs, cur_s, cur_t)
@@ -297,6 +303,8 @@ class CalibrationManager:
         if self.watch_active():
             raise BusyError("watch:" + self.watch_active())
         s, t, lo, hi, _ = await self.md_view(camera)
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (s, t)):
+            raise NoValues(camera)      # inget att jämföra med: kalibreringen skulle inte ge något
         now = time.time()
         with _lock, _db() as con:
             cur = con.execute("INSERT INTO calib_runs (camera, started, ends, status, before) VALUES (?,?,?,?,?)",
@@ -331,6 +339,11 @@ class CalibrationManager:
         if r:
             self._stop_walk()
             await self._finish(r, "stopped")
+
+    async def remove(self, camera):
+        """Kameran tas bort: stoppa och glöm kalibreringen."""
+        await self.stop(camera)
+        self.clear(camera)
 
     def clear(self, camera):
         with _lock, _db() as con:
@@ -371,8 +384,12 @@ class CalibrationManager:
             _, _, lo, hi, _ = await self.md_view(r["camera"])
         except Exception:
             lo, hi = 1, 99
-        rep = build_report(self._samples(r["id"]), before.get("sensitivity"), before.get("threshold"),
-                           lo, hi, r["started"], r["ends"])
+        try:
+            rep = build_report(self._samples(r["id"]), before.get("sensitivity"), before.get("threshold"),
+                               lo, hi, r["started"], r["ends"])
+        except Exception as e:      # det ska alltid gå att stoppa, även om rapporten inte går att räkna ut
+            log.warning("Kalibrering för %s: rapporten kunde inte räknas ut: %s", r["camera"], e)
+            rep = build_report([], before.get("sensitivity"), before.get("threshold"), lo, hi, r["started"], r["ends"])
         if self.walk_info and self.walk_info["camera"] == r["camera"]:
             self._stop_walk()
         self._update(r["id"], status=status, report=json.dumps(rep))
@@ -510,6 +527,9 @@ class CalibrationManager:
                     runs = [dict(x) for x in con.execute("SELECT * FROM calib_runs WHERE status='running'")]
                 now = time.time()
                 for r in runs:
+                    if r["camera"] not in (self.cfg.get("cameras") or {}):
+                        await self._finish(r, "stopped")
+                        continue
                     if now >= r["ends"]:
                         await self._finish(r, "done")
                         continue

@@ -7,14 +7,16 @@ import time
 from collections import deque
 from datetime import datetime
 
-from PIL import Image
-
 from . import notifiers, storage
 from .config import type_count, type_name
 from .filters import detect, draw, evaluate
 from .i18n import lang, tr
+from .images import open_image
 
 log = logging.getLogger("synoargus.engine")
+
+
+SKIPPED_EVERY_S = 30        # larm medan modeller utvärderas: högst en sparad bild per kamera så ofta
 
 
 class CameraState:
@@ -23,6 +25,7 @@ class CameraState:
         self.last_end = 0.0
         self.last_alarm = 0.0
         self.last_result = None
+        self.last_skipped = 0.0
         self.triggers = deque(maxlen=200)  # utlösningar från Surveillance Station (rörelsemätaren)
 
 
@@ -64,7 +67,7 @@ class Engine:
             self.cfg.update(remember)
             cam["ss_id"] = cam_id
         jpeg = await self.ss.snapshot(cam_id)
-        img = Image.open(io.BytesIO(jpeg))
+        img = open_image(jpeg)
         img.load()
         return img.convert("RGB")
 
@@ -89,7 +92,8 @@ class Engine:
         entry["result"] = self._check(cam, st)
         if self.on_trigger:
             asyncio.create_task(self.on_trigger(name, cam), context=contextvars.Context())
-        if entry["result"] == "paused":       # spara att något hände, utan analys
+        if entry["result"] == "paused" and entry["ts"] - st.last_skipped >= SKIPPED_EVERY_S:
+            st.last_skipped = entry["ts"]     # spara att något hände, utan analys
             asyncio.create_task(self._skipped(cam), context=contextvars.Context())
         if entry["result"] == "accepted":
             st.busy = True
@@ -108,11 +112,11 @@ class Engine:
     def _check(self, cam, st):
         if not cam.get("enabled", True):
             return "disabled"
-        if self.paused:
-            return "paused"
         modes = cam.get("modes") or []
         if modes and self.modes and self.modes.current() not in modes:
             return "mode"
+        if self.paused:
+            return "paused"
         now = time.time()
         if st.busy:
             return "busy"

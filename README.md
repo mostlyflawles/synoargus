@@ -121,7 +121,7 @@ Container Manager pulls the ready-made image `ghcr.io/mostlyflawles/synoargus:la
 
 Before creating the project you may want to edit `docker-compose.yml`:
 
-- `TZ=` – your time zone (e.g. `Europe/Stockholm`, `America/New_York`). Can also be changed later under Settings > Other.
+- `TZ=` – your time zone (e.g. `Europe/Stockholm`, `America/New_York`). Can also be changed later under Settings > App and language.
 - `devices: /dev/dri` – gives the AI access to an Intel iGPU. **Remove these two lines if the container does not start**
   (e.g. on AMD models); SynoArgus then uses the CPU.
 - `ports:` – change the left number if port 8686 is taken.
@@ -135,7 +135,7 @@ The wizard asks for:
 - **NAS address**, e.g. `http://192.168.1.10:5000`
 - the **SynoArgus DSM user** from step 1.2
 - **your own DSM account** – this becomes the only account allowed to log in to SynoArgus.
-  More accounts can be added later under Settings > Other > Login. If you leave it empty, the service account becomes the
+  More accounts can be added later under Settings > Login and security. If you leave it empty, the service account becomes the
   only allowed login.
 
 The language can be switched at the top of the wizard. Your cameras are fetched from Surveillance Station automatically.
@@ -161,7 +161,7 @@ the same guide is built into SynoArgus under **Guide** (English and Swedish):
 14. [Troubleshooting](docs/guide.md#troubleshooting)
 
 **Locked out of SynoArgus?** Remove the `#` in front of `- SYNOARGUS_UNLOCK=1` in `docker-compose.yml` and build the
-project. All DSM accounts can now log in. Add your account under Settings > Other > Login, put the `#` back and build again.
+project. All DSM accounts can now log in. Add your account under Settings > Login and security, put the `#` back and build again.
 
 ## 5. Updating
 

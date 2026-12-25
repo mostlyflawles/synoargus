@@ -5,13 +5,18 @@ on:
     branches: ["main"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      # The versions are locked to a commit: a tag can be moved to other code.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
-      - run: pip install "numpy>=1.26,<3" "pillow>=11,<13"
+      # everything except OpenVINO (large, and the tests do not load any model)
+      - run: grep -v '^openvino' requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt
       - run: python tests/run_all.py

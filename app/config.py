@@ -74,6 +74,7 @@ DEFAULTS = {
     "timezone": os.environ.get("TZ") or "UTC",
     "secret": None,           # signerar inloggningscookies
     "trigger_token": None,    # skyddar /api/trigger
+    "session_epoch": 0,       # höjs vid "Logga ut överallt": äldre inloggningar slutar gälla
     "synology": {
         "url": "",            # t.ex. http://192.168.1.10:5000
         "user": "",
@@ -91,6 +92,7 @@ DEFAULTS = {
             "client_id": "",
             "client_secret": "",
             "redirect_url": "", # t.ex. http://192.168.1.10:8686/auth/sso/callback
+            "verify_tls": None, # kontrollera SSO-serverns certifikat (None = som för NAS:en, från före 1.2)
         },
     },
     "detector": {
@@ -159,10 +161,15 @@ def _merge(base, extra):
     return out
 
 
+class Damaged(RuntimeError):
+    """config.json (och reservkopian) finns men går inte att läsa. Inget skrivs över förrän det är löst."""
+
+
 class Config:
     def __init__(self):
         self._lock = threading.RLock()
         self.data = deepcopy(DEFAULTS)
+        self.damaged = False        # True: filen finns men är skadad. Då är SynoArgus låst, inte nyinstallerad.
         self.load()
 
     def load(self):
@@ -170,17 +177,36 @@ class Config:
             os.makedirs(DATA_DIR, exist_ok=True)
             os.makedirs(CAPTURE_DIR, exist_ok=True)
             os.makedirs(USER_MODEL_DIR, exist_ok=True)
+            log = logging.getLogger("synoargus")
+            unreadable = []
             for path in (CONFIG_PATH, CONFIG_PATH + ".bak"):
                 if not os.path.exists(path):
                     continue
                 try:
                     with open(path, encoding="utf-8") as f:
-                        self.data = _merge(DEFAULTS, json.load(f))
+                        raw = json.load(f)
+                    if not isinstance(raw, dict):
+                        raise ValueError("inte ett objekt")
+                    self.data = _merge(DEFAULTS, raw)
+                    self.damaged = False
                     if path != CONFIG_PATH:
-                        logging.getLogger("synoargus").warning("config.json gick inte att läsa – använder reservkopian")
+                        log.warning("config.json gick inte att läsa – använder reservkopian")
+                        if unreadable:      # spara den skadade filen, så att den inte blir nästa reservkopia
+                            try:
+                                os.replace(CONFIG_PATH, CONFIG_PATH + ".damaged")
+                            except OSError:
+                                pass
                     break
                 except (ValueError, OSError) as e:
-                    logging.getLogger("synoargus").error("Kunde inte läsa %s: %s", path, e)
+                    unreadable.append(path)
+                    log.error("Kunde inte läsa %s: %s", path, e)
+            else:
+                self.damaged = bool(unreadable)
+            if self.damaged:
+                log.error("Inställningarna är skadade. SynoArgus är låst tills config.json har återställts "
+                          "(se guiden, Felsökning). Inget skrivs över.")
+                self.data["secret"], self.data["trigger_token"] = secrets.token_hex(32), secrets.token_hex(32)
+                return
             changed = False
             if not self.data.get("secret"):
                 self.data["secret"] = secrets.token_hex(32)
@@ -193,11 +219,20 @@ class Config:
 
     def save(self):
         with self._lock:
+            if self.damaged:
+                raise Damaged("config.json")
             tmp = CONFIG_PATH + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=2)
             try:
-                os.chmod(tmp, 0o600)
+                os.remove(tmp)      # en gammal rest kan ha andra rättigheter
+            except OSError:
+                pass
+            # filen innehåller lösenord: den skapas läsbar bara för SynoArgus, inte efteråt
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            try:
                 if os.path.exists(CONFIG_PATH):
                     os.replace(CONFIG_PATH, CONFIG_PATH + ".bak")   # föregående version som reserv
             except OSError:
@@ -216,6 +251,8 @@ class Config:
     def update(self, fn):
         """Kör fn(data) under lås och spara."""
         with self._lock:
+            if self.damaged:
+                raise Damaged("config.json")
             fn(self.data)
             self.save()
 

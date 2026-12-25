@@ -19,5 +19,5 @@ class FastAPI:
         return deco
     get = post = put = delete = api_route = websocket = _reg
     def middleware(self, *a): return lambda f: f
-    def on_event(self, *a): return lambda f: f
+    def add_middleware(self, *a, **k): pass
     def mount(self, *a, **k): pass

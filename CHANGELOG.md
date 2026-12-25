@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.2.0 (build 24) – 2026-12-25
+**New settings page**
+- One list in two groups, *Monitoring* and *System*, each row with its state and faults in red. On a phone every part opens as its own page; on a computer the list stays on the left. The browser's back button works between the pages.
+- The camera page is a switch and a list – *What gives an event?*, *Zones and area*, *Test*, *Motion*, *Calibration*, *Link* – instead of one long page. A missing Action Rule is shown at once.
+- **⚠ Error** in the header goes straight to *Connection*, where the login error and *Try again* are at the top.
+- **Import shows what changes** before anything is saved.
+- Better contrast, larger buttons, everything reachable with the keyboard, and full screen in Overview closes when the browser leaves full screen.
+
+**Security**
+- A saved password is never sent to a new address: change the address of the NAS, a notification or SSO and the password must be entered again. The same applies to imports.
+- **Log out everywhere** and **Change key** (all webhook addresses) under *Login and security*. Turning off a login method ends its sessions.
+- SSO: the ID token is checked (nonce, issuer, audience, expiry), and the account name is only taken from `username` or `sub`. **If your SSO login is refused after the update, the name is in the log – add it to the allowed accounts.** The certificate is checked for new SSO logins.
+- Changes are only accepted from SynoArgus' own page. Stricter content policy, size limits, and webhooks cannot call SynoArgus' own internal services.
+- Login limits cannot be passed with many attempts at once, and guessing no longer gets SynoArgus blocked by DSM.
+- MQTT can be encrypted (TLS). Fewer secrets in error texts and raw data.
+- The image build checks go2rtc and the built-in models against known checksums.
+- The converter examines `.pt` files before loading them and refuses files with foreign code (`TRUST_MODELS=1` overrides).
+
+**Reliability**
+- If both settings files are damaged SynoArgus locks itself instead of starting a new setup.
+- Notifications waiting to be sent and a running watch survive a restart. The watch reports when it gets no picture, and a slow notification no longer stops it.
+- A person next to a vehicle is no longer ignored by *Ignore vehicles*. Calibration without values from Surveillance Station is refused, and a deleted camera ends its calibration.
+- Removing a camera tells which notifications and rule are left. Errors when removing or logging out are shown.
+
 ## 1.1.5 (build 23) – 2026-12-11
 - **Analysis area per camera:** under Cameras, *Draw analysis area* marks a box where the AI looks – at full resolution. Before, the whole image was always shrunk to the model size (640 px for YOLOX), so a person far away became only a few pixels. Exclusion zones and minimum size work as before. The area is shown dashed blue in *Take snapshot and analyse*, the live view and *Evaluate models*, which also use it.
 - **Image quality High is the default** for new installs: snapshots from the camera's main stream give the AI the most pixels. The setting has a hint about it. Existing settings are not changed.

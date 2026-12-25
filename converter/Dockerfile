@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
  && rm -rf /var/lib/apt/lists/*
 RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu \
  && pip install "ultralytics>=8.4" "openvino>=2025.3" "nncf>=2.14"
-COPY tools/convert_models.py /convert_models.py
+COPY tools/convert_models.py tools/check_model.py /
 LABEL org.opencontainers.image.title="SynoArgus converter" \
       org.opencontainers.image.source="https://github.com/mostlyflawles/synoargus"
 WORKDIR /work

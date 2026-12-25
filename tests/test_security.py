@@ -52,12 +52,12 @@ main._fails.clear(); codes = []
 for i in range(14):
     try: run(main.login(Req(f"93.184.216.{i}", login=False), {"user": "Anna", "password": "x"}))
     except main.HTTPException as e: codes.append(e.status_code)
-assert codes[:10] == [401] * 10 and codes[10:] == [429] * 4, codes
+assert codes == [401] * 4 + [429] * 10, codes       # at most 4 reach DSM, which would otherwise block SynoArgus itself
 main._fails.clear(); codes = []
 for i in range(7):
     try: run(main.login(Req("93.184.216.50", login=False), {"user": f"user{i}", "password": "x"}))
     except main.HTTPException as e: codes.append(e.status_code)
-assert codes == [403] * 5 + [429] * 2, codes
+assert codes == [401] * 5 + [429] * 2, codes        # same answer whether the account is allowed or not
 main._fails.clear()
 print("A address and login OK")
 
@@ -156,7 +156,8 @@ print("F Home Mode restart OK")
 # ---- config.json: the previous version is kept and used if the file is damaged
 path = config_mod.CONFIG_PATH
 config.update(lambda d: d.__setitem__("public_url", "http://one")); config.update(lambda d: d.__setitem__("public_url", "http://two"))
-assert json.load(open(path + ".bak"))["public_url"] == "http://one" and oct(os.stat(path).st_mode)[-3:] == "600"
+assert json.load(open(path + ".bak"))["public_url"] == "http://one" and (os.name == "nt" or oct(os.stat(path).st_mode)[-3:] == "600")
 open(path, "w").write("{ broken")
 c2 = config_mod.Config(); assert c2.get("public_url") == "http://one" and c2.get("setup_done")
+assert os.path.exists(path + ".damaged") and json.load(open(path + ".bak"))["public_url"] == "http://one"
 print("ALL security OK")

@@ -136,7 +136,9 @@ main.ss.open_recording = fake_open
 class RangeReq(Req):
     def __init__(self, rng=None): self.headers = {"range": rng} if rng else {}
 async def get(rng=None):
-    return await main.overview_recording(RangeReq(rng), cam="Yard", t=now - 1000, length=60, check=0)
+    r = await main.overview_recording(RangeReq(rng), cam="Yard", t=now - 1000, length=60, check=0)
+    if hasattr(r, "body_iterator"): r.body = b"".join(r.body_iterator)          # sent in parts, never read whole
+    return r
 # the browser asks several times at once: Surveillance Station is asked once, the part comes from the temporary file
 async def many():
     return await asyncio.gather(get(), get("bytes=0-99"), get("bytes=1400-"), get("bytes=-10"))

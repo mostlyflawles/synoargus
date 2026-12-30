@@ -5,7 +5,7 @@ Runs as a separate container (see docker-compose.yml). Reads /in/*.pt and writes
 SynoArgus picks up new models automatically; choose them under Settings > AI.
 
 A .pt file can run any program when it is loaded. Each file is therefore checked first (check_model.py), and a file
-that wants anything else than an ordinary model is refused. Only use models from sources you trust.
+that wants anything else than an ordinary model is refused. What is loaded is a new file with the checked parts. Only use models from sources you trust.
 TRUST_MODELS=1 skips the check.
 
 Note: Ultralytics models are licensed AGPL-3.0. Using them is your own choice.
@@ -49,10 +49,11 @@ for pt in pts:
         log(f"{name}: already converted, skipping")
         continue
     try:
-        if not TRUST:
-            check_model.check(pt)
         local = os.path.join(work, os.path.basename(pt))
-        shutil.copy(pt, local)  # export writes next to the .pt file; /in may be read-only
+        if TRUST:
+            shutil.copy(pt, local)  # export writes next to the .pt file; /in may be read-only
+        else:
+            check_model.repack(pt, local)       # a new file with only the checked parts
         model = YOLO(local)
         path = None
         if INT8:

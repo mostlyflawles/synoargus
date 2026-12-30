@@ -42,6 +42,20 @@ Object.assign(EN, {
   'Nyckeln till webhooks byts. Adresser i andra system slutar fungera.': 'The key for webhooks changes. Addresses in other systems stop working.',
   'Lösenord som måste skrivas in igen efteråt, eftersom adressen är en annan: {n}.': 'Passwords that must be entered again afterwards, because the address is different: {n}.',
   'Ersätt inställningarna': 'Replace the settings', '{a} skickar till {b}': '{a} sends to {b}', 'Kunde inte läsa filen: {e}': 'Could not read the file: {e}',
+  'Nytt certifikat': 'New certificate', 'Nytt certifikat att godkänna': 'New certificate to approve', 'En server visar ett annat certifikat än det som är sparat': 'A server shows another certificate than the saved one',
+  'Kryssa i om NAS:en har ett certifikat från en vanlig utfärdare, t.ex. Let\'s Encrypt. Utan kryss sparar SynoArgus NAS:ens certifikat vid första kontakten och skickar inte lösenordet om det byts.': 'Tick this if the NAS has a certificate from an ordinary issuer, e.g. Let\'s Encrypt. Otherwise SynoArgus saves the certificate of the NAS at the first contact and does not send the password if it changes.',
+  'Adressen börjar med http: lösenordet skickas utan kryptering på hemnätet. Använd hellre https och port 5001.': 'The address starts with http: the password is sent without encryption on the home network. Use https and port 5001 instead.',
+  'Listan är tom: alla konton på NAS:en kan logga in, se kamerorna och ändra allt. Skriv de konton som ska få logga in.': 'The list is empty: every account on the NAS can log in, see the cameras and change everything. Enter the accounts that may log in.',
+  'Stängs ett konto av i DSM är det inloggat här tills du tar bort det ur listan eller loggar ut överallt.': 'An account that is disabled in DSM stays logged in here until you remove it from the list or log out everywhere.',
+  'Byt även nyckeln till webhooks': 'Change the key for webhooks too', 'Den som har varit inloggad kan ha sett nyckeln. Kryssa i om någon obehörig har varit inne. Adresser i andra system måste du sedan byta själv.': 'Anyone who has been logged in may have seen the key. Tick this if someone unauthorised has been in. You must then change the addresses in other systems yourself.',
+  'Nyckeln byts också: alla gamla adresser slutar fungera direkt.': 'The key changes too: all old addresses stop working at once.',
+  '{a} visar ett annat certifikat': '{a} shows another certificate', 'Inget lösenord skickas dit förrän du har godkänt bytet. Har du bytt certifikat i DSM eller installerat om NAS:en är det väntat. Annars kan någon annan utge sig för att vara NAS:en: godkänn då inte.': 'No password is sent there until you have approved the change. If you have changed the certificate in DSM or reinstalled the NAS, this is expected. Otherwise someone else may be pretending to be the NAS: do not approve then.',
+  'Jämför med certifikatet i DSM: öppna NAS:en i webbläsaren, tryck på hänglåset och läs fingeravtrycket SHA-256.': 'Compare with the certificate in DSM: open the NAS in the browser, press the padlock and read the SHA-256 fingerprint.',
+  'Nytt': 'New', 'Sparat': 'Saved', 'Godkänn det nya certifikatet': 'Approve the new certificate', 'Certifikatet är godkänt': 'The certificate is approved',
+  'på': 'on', '{x} ändras från {a} till {b}.': '{x} changes from {a} to {b}.', 'Logga in med SSO': 'Log in with SSO',
+  'SynoArgus svarar inte. Kontrollera nätet och försök igen.': 'SynoArgus does not answer. Check the network and try again.', 'Kan inte nå SynoArgus. Kontrollera nätet och försök igen.': 'Cannot reach SynoArgus. Check the network and try again.',
+  'Engångskod från loggen': 'One-time code from the log', 'Koden visar att det är du som installerar. Den står i DSM: Container Manager > Container > synoargus > Logg.': 'The code shows that it is you who installs. It is in DSM: Container Manager > Container > synoargus > Log.',
+  'För många försök, vänta 5 minuter': 'Too many attempts, wait 5 minutes', 'Händelserna kunde inte hämtas: {e}': 'The events could not be fetched: {e}',
   'Föregående': 'Previous', 'Nästa': 'Next', 'Visa {c} i helskärm': 'Show {c} in full screen',
 });
 
@@ -87,7 +101,7 @@ function setStatus() {
     notifiers: no ? { text: t('{n} på', { n: no }) } : { bad: t('Ingen notifiering är på') },
     watch: { text: S.state.watch ? t('Pågår på {cam}', { cam: S.state.watch }) : t('Inte igång') },
     modes: { text: c.mode?.current ? t('Nu: {m}', { m: modeName(c.mode.current) }) : '' },
-    connection: S.syn && !S.syn.ok ? { bad: t('Kan inte logga in') } : { text: t('Inloggad som {u}', { u: c.synology.user }) },
+    connection: S.syn?.certificates?.length ? { bad: t('Nytt certifikat att godkänna') } : S.syn && !S.syn.ok ? { bad: t('Kan inte logga in') } : { text: t('Inloggad som {u}', { u: c.synology.user }) },
     ai: { text: c.detector.model },
     storage: { text: (c.storage.days_to_keep ? t('Sparar i {d} dagar', { d: c.storage.days_to_keep }) : t('Sparar för alltid')) + (c.storage.max_mb ? ', ' + t('högst {m} MB', { m: c.storage.max_mb }) : '') },
     login: onlyServiceAccount() ? { bad: t('Bara tjänstekontot kan logga in') } : { text: !users ? t('Alla DSM-konton kan logga in') : t(users === 1 ? '1 konto kan logga in' : '{n} konton kan logga in', { n: users }) },
@@ -120,6 +134,8 @@ const SET_PAGES = {
         <p class="hint-box">${t('Motsvarar strömprofilerna i Surveillance Station. Hög (huvudströmmen) ger AI:n flest pixlar och rekommenderas; Balanserad och Låg kan vara kamerans mindre extraström, där personer långt bort blir för små.')}</p>
       </div>
       <label class="check"><input type="checkbox" name="syn.verify_tls" ${c.synology.verify_tls ? 'checked' : ''}> ${t('Kontrollera HTTPS-certifikat')}</label>
+      <p class="hint-box under">${t('Kryssa i om NAS:en har ett certifikat från en vanlig utfärdare, t.ex. Let\'s Encrypt. Utan kryss sparar SynoArgus NAS:ens certifikat vid första kontakten och skickar inte lösenordet om det byts.')}</p>
+      ${/^http:/i.test(c.synology.url) ? `<p class="hint-box under">⚠ ${t('Adressen börjar med http: lösenordet skickas utan kryptering på hemnätet. Använd hellre https och port 5001.')}</p>` : ''}
       <label class="check"><input type="checkbox" name="syn.notify_login" ${c.synology.notify_login !== false ? 'checked' : ''}> ${t('Skicka notis om SynoArgus inte kan logga in')}</label>
       <p class="hint-box under">${t('Till alla aktiva notifieringar, och en till när det fungerar igen.')}</p></div>
       <div class="panel"><label class="f">${t('SynoArgus adress (för länkar i larm och webhooks)')}<input name="public_url" value="${esc(c.public_url)}" placeholder="http://192.168.1.10:8686"></label></div>`,
@@ -204,6 +220,8 @@ const SET_PAGES = {
       return `<div class="panel"><h3>${t('Vem får logga in i SynoArgus?')}</h3>
         <label class="check"><input type="checkbox" name="auth.dsm_login" ${c.auth.dsm_login ? 'checked' : ''}> ${t('Logga in med DSM-konto')}</label>
         <label class="f" style="margin-top:8px">${t('Tillåtna DSM-konton (kommaseparerat, tomt = alla)')}<input name="auth.allowed_users" autocapitalize="off" value="${esc((c.auth.allowed_users || []).join(', '))}"></label>
+        ${!(c.auth.allowed_users || []).length ? `<p class="small err" style="margin:8px 0 0">⚠ ${t('Listan är tom: alla konton på NAS:en kan logga in, se kamerorna och ändra allt. Skriv de konton som ska få logga in.')}</p>` : ''}
+        <p class="muted small" style="margin:8px 0 0">${t('Stängs ett konto av i DSM är det inloggat här tills du tar bort det ur listan eller loggar ut överallt.')}</p>
         ${onlyServiceAccount() ? `<p class="small err" style="margin:8px 0 0">⚠ ${t('Bara tjänstekontot {u} får logga in. Byts dess lösenord kommer du inte in i SynoArgus. Lägg till ditt eget DSM-konto.', { u: esc(c.synology.user) })}</p>` : ''}
       </div>
       <div class="panel"><h3>Synology SSO</h3>
@@ -218,7 +236,9 @@ const SET_PAGES = {
         <label class="check"><input type="checkbox" name="sso.verify_tls" ${ssoTlsShown() ? 'checked' : ''}> ${t('Kontrollera certifikatet för SSO')}</label>
         <p class="hint-box under">${t('Slå av bara om din NAS har ett eget, självsignerat certifikat.')}</p></div>
       <div class="panel"><h3>${t('Inloggade enheter')}</h3><p class="muted small" style="margin-top:0">${t('Loggar ut alla webbläsare och telefoner, även den här.')}</p>
-        <button type="button" class="btn danger" id="logoutAll">${t('Logga ut överallt')}</button></div>
+        <label class="check" style="margin-bottom:10px"><input type="checkbox" id="logoutKey" data-nosave> ${t('Byt även nyckeln till webhooks')}</label>
+        <p class="hint-box under">${t('Den som har varit inloggad kan ha sett nyckeln. Kryssa i om någon obehörig har varit inne. Adresser i andra system måste du sedan byta själv.')}</p>
+        <button type="button" class="btn danger" id="logoutAll" style="margin-top:10px">${t('Logga ut överallt')}</button></div>
       <div class="panel"><h3>${t('Nyckel till webhooks')}</h3><p class="muted small" style="margin-top:0">${t('Nyckeln ingår i alla adresser som andra system anropar. Byt den om någon obehörig kan ha sett en adress. Reglerna i Surveillance Station uppdateras om kontot får göra det. Adresser i andra system, t.ex. Homey, måste du byta själv.')}</p>
         <button type="button" class="btn danger" id="rotate">${t('Byt nyckel')}</button><div id="rotateOut" role="status"></div></div>
       <div class="panel"><h3>${t('Adresser för styrning')}</h3>
@@ -235,8 +255,12 @@ const SET_PAGES = {
       const url = () => { $('#ctlUrlBox').innerHTML = copyRow('ctlUrl', `${S.triggerBase}/api/control?token=${encodeURIComponent(S.cfg.trigger_token)}&camera=${encodeURIComponent($('#ctlCam').value)}&action=${$('#ctlAct').value}`); };
       $('#ctlCam').onchange = url; $('#ctlAct').onchange = url; url();
       $('#logoutAll').onclick = async () => {
-        if (!confirm(t('Logga ut alla enheter, även den här?'))) return;
-        try { await api('/api/logout-all', { method: 'POST' }); S.dirty = null; S.state.logged_in = false; render(); } catch (e) { toast(e.message, true); }
+        const key = $('#logoutKey').checked;
+        if (!confirm(t('Logga ut alla enheter, även den här?') + (key ? ' ' + t('Nyckeln byts också: alla gamla adresser slutar fungera direkt.') : ''))) return;
+        try {
+          const r = await api('/api/logout-all', { method: 'POST', body: { new_key: key } });
+          if (r.key?.failed.length) alert(t('Kunde inte uppdatera regeln för {c}. Öppna kameran > Koppling och uppdatera adressen.', { c: r.key.failed.join(', ') }));
+          S.dirty = null; S.state.logged_in = false; render(); } catch (e) { toast(e.message, true); }
       };
       $('#rotate').onclick = async () => {
         if (!confirm(t('Byta nyckel? Alla gamla adresser slutar fungera direkt.'))) return;
@@ -276,7 +300,7 @@ const SET_PAGES = {
         if ($('#impYes')) $('#impYes').onclick = async () => {
           $('#impYes').disabled = true;
           try {
-            const r = await withPassword(pw => api('/api/import', { method: 'POST', body: { ...data, _confirm: pw } }));
+            const r = await withPassword(pw => api('/api/import', { slow: true, method: 'POST', body: { ...data, _confirm: pw } }));
             toast(t('Importerat: {c} kameror, {n} notifieringar', { c: r.cameras, n: r.notifiers }));
             await sleep(800); location.reload();
           } catch (err) { toast(err.message, true); if ($('#impYes')) $('#impYes').disabled = false; }
@@ -319,10 +343,22 @@ function tzOptions(cur) {
 
 function drawConnCard() {
   const box = $('#connCard'); if (!box) return;
-  const st = S.syn;
-  box.innerHTML = !st || st.ok ? '' : `<div class="panel errbox" role="alert"><h3>⚠ ${t('Kan inte logga in')}</h3><p>${esc(synText(st))}</p>
+  const st = S.syn, certs = st?.certificates || [];
+  box.innerHTML = certs.map((c, i) => `<div class="panel errbox" role="alert"><h3>⚠ ${t('{a} visar ett annat certifikat', { a: esc(c.address) })}</h3>
+    <p class="small">${t('Inget lösenord skickas dit förrän du har godkänt bytet. Har du bytt certifikat i DSM eller installerat om NAS:en är det väntat. Annars kan någon annan utge sig för att vara NAS:en: godkänn då inte.')}</p>
+    <p class="small">${t('Jämför med certifikatet i DSM: öppna NAS:en i webbläsaren, tryck på hänglåset och läs fingeravtrycket SHA-256.')}</p>
+    <p class="small" style="overflow-wrap:anywhere"><b>${t('Nytt')}:</b> <code>${esc(c.new)}</code><br><b>${t('Sparat')}:</b> <code>${esc(c.old)}</code></p>
+    <button type="button" class="btn danger" data-cert="${i}">${t('Godkänn det nya certifikatet')}</button></div>`).join('') + (!st || st.ok || certs.some(c => S.cfg.synology.url.toLowerCase().startsWith(c.address)) ? '' : `<div class="panel errbox" role="alert"><h3>⚠ ${t('Kan inte logga in')}</h3><p>${esc(synText(st))}</p>
     <p class="small">${t('SynoArgus slutar försöka efter ett inloggningsfel, så att DSM inte spärrar adressen. Larm och bevakning fungerar inte under tiden.')}</p>
-    <button type="button" class="btn primary" id="connRetry">${t('Försök igen')}</button></div>`;
+    <button type="button" class="btn primary" id="connRetry">${t('Försök igen')}</button></div>`);
+  $$('[data-cert]', box).forEach(b => b.onclick = async () => {
+    const c = certs[Number(b.dataset.cert)]; b.disabled = true;
+    try {
+      const r = await withPassword(pw => api('/api/certificate/trust', { method: 'POST', body: { address: c.address, fingerprint: c.new, confirm: pw } }));
+      setSynPill(r); toast(r.ok ? t('Certifikatet är godkänt') : synText(r), !r.ok);
+    } catch (e) { toast(e.message, true); }
+    drawConnCard();
+  });
   if ($('#connRetry')) $('#connRetry').onclick = async () => {
     $('#connRetry').disabled = true;
     try { const r = await api('/api/synology/retry', { method: 'POST' }); setSynPill(r); toast(r.ok ? t('Inloggad i Surveillance Station') : synText(r), !r.ok); } catch (e) { toast(e.message, true); }
@@ -341,6 +377,12 @@ function importHtml(p) {
   const who = l => (l || []).join(', ') || t('alla'), warn = [];
   if (p.nas.from !== p.nas.to) warn.push(t('NAS-adressen byts från {a} till {b}.', { a: p.nas.from || '–', b: p.nas.to || '–' }));
   if (who(p.users.from) !== who(p.users.to)) warn.push(t('Vem som får logga in ändras från {a} till {b}.', { a: who(p.users.from), b: who(p.users.to) }));
+  if (p.sign_in) {
+    const a = p.sign_in.from, b = p.sign_in.to, on = x => t(x ? 'på' : 'av'), diff = (k, title, f = x => x || '–') => { if (a[k] !== b[k]) warn.push(t('{x} ändras från {a} till {b}.', { x: t(title), a: f(a[k]), b: f(b[k]) })); };
+    diff('dsm', 'Logga in med DSM-konto', on); diff('sso', 'Logga in med SSO', on); diff('issuer', 'Issuer / Well-known-adress'); diff('client', 'Klient-id (Application ID)');
+    diff('redirect', 'Omdirigerings-URI'); if (a.sso || b.sso) diff('tls', 'Kontrollera certifikatet för SSO', on);
+  }
+  if (p.nas_tls && p.nas_tls.from !== p.nas_tls.to) warn.push(t('{x} ändras från {a} till {b}.', { x: t('Kontrollera HTTPS-certifikat') + ' (NAS)', a: t(p.nas_tls.from ? 'på' : 'av'), b: t(p.nas_tls.to ? 'på' : 'av') }));
   if (p.token) warn.push(t('Nyckeln till webhooks byts. Adresser i andra system slutar fungera.'));
   if (p.missing.length) warn.push(t('Lösenord som måste skrivas in igen efteråt, eftersom adressen är en annan: {n}.', { n: p.missing.join(', ') }));
   if (p.confirm) warn.push(t('Lösenordet för {u} behövs för att importera filen.', { u: p.confirm }));
@@ -367,7 +409,7 @@ function renderSettings() {
     btn.disabled = true;
     if (P.saving) { P.saving(b); refreshSave(); }
     try {
-      await withPassword(pw => api('/api/settings', { method: 'PUT', body: { ...b, confirm: pw } }));
+      await withPassword(pw => api('/api/settings', { slow: !!b.detector, method: 'PUT', body: { ...b, confirm: pw } }));
       snap = sent;                     // det som ändrades under tiden är fortfarande osparat
       await loadConfig(); toast(t('Sparat'));
       if (P.saved && here()) P.saved(b);

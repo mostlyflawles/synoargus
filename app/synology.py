@@ -10,9 +10,12 @@ import httpx
 
 from . import net
 from .i18n import tr
+from .tls import Changed, is_cert_error
 
 log = logging.getLogger("synoargus.synology")
 
+pins = None         # tls.Pins, sätts i main
+CERT = -2           # felkod: NAS:en visar ett annat certifikat än det som är sparat
 PROFILE = {"high": 0, "balanced": 1, "low": 2}
 
 AUTH_ERRORS = {
@@ -44,6 +47,7 @@ API_ERRORS = {
 
 class SynologyError(Exception):
     def __init__(self, code, msg=None, auth=False):
+        code = code if isinstance(code, int) and not isinstance(code, bool) else 100     # svaret kan innehålla vad som helst
         self.code = code
         if not msg:
             text = (AUTH_ERRORS.get(code) if auth else None) or API_ERRORS.get(code) or AUTH_ERRORS.get(code) \
@@ -63,7 +67,78 @@ async def _check_url(url):
         raise SynologyError(0, tr("Kunde inte nå DSM på {url}: {e}", url=url, e=e))
 
 
-async def dsm_login_check(url, verify, user, password, otp=None):
+def cert_error():
+    return SynologyError(CERT, tr("NAS:en visar ett annat certifikat än det som är sparat. Lösenordet skickades därför "
+                                  "inte. Har du bytt certifikat: godkänn det under Inställningar > Anslutning."))
+
+
+async def _verify(url, verify):
+    """Det som httpx ska ha som verify=. Går NAS:en inte att nå blir det samma fel som vid ett vanligt anrop."""
+    if not pins:
+        return verify
+    try:
+        return await pins.verify(url, verify)
+    except Exception as e:
+        raise _unreachable(url, e)
+
+
+async def _renewed(url, e):
+    """Nekades NAS:en för sitt certifikat? True = det är förnyat på vanligt sätt, försök igen."""
+    if not pins or not is_cert_error(e):
+        return False
+    try:
+        return await pins.recheck(url)
+    except Changed:
+        raise cert_error()
+    except Exception:
+        return False
+
+
+def _unreachable(url, e):
+    return SynologyError(0, tr("Kunde inte nå DSM på {url}: {e}", url=url, e=type(e).__name__))
+
+
+def _answer(r):
+    """Svaret som ett objekt, eller ett fel som går att förstå om det är något annat än NAS:en som svarar."""
+    try:
+        j = r.json()
+    except Exception:
+        j = None
+    if not isinstance(j, dict):
+        raise SynologyError(100, tr("Oväntat svar från Synology ({code}, {ctype})", code=getattr(r, "status_code", "?"),
+                                    ctype=str(r.headers.get("content-type", ""))[:80]))
+    return j
+
+
+def _code(j):
+    e = j.get("error")
+    return e.get("code", 100) if isinstance(e, dict) else 100
+
+
+def _sid(j):
+    sid = j["data"].get("sid") if isinstance(j.get("data"), dict) else None
+    if not isinstance(sid, str) or not sid:
+        raise SynologyError(100, tr("Synology skickade ett svar som SynoArgus inte förstår"))
+    return sid
+
+
+async def reachable(url, verify):
+    """Svarar NAS:en? Annars samma fel som vid en inloggning."""
+    await _check_url(url)
+    for again in (True, False):
+        try:
+            async with _client(await _verify(url, verify)) as c:
+                await c.get(url.rstrip("/") + "/webapi/entry.cgi", params={
+                    "api": "SYNO.API.Info", "version": "1", "method": "query", "query": "SYNO.API.Auth"})
+            return
+        except SynologyError:
+            raise
+        except Exception as e:
+            if not (again and await _renewed(url, e)):
+                raise _unreachable(url, e)
+
+
+async def dsm_login_check(url, verify, user, password, otp=None, _retried=False):
     """Kontrollerar ett DSM-konto (för inloggning i SynoArgus). Loggar ut direkt efteråt.
 
     Prövar först en vanlig DSM-session. Saknar kontot behörighet till DSM (t.ex. ett konto
@@ -72,7 +147,7 @@ async def dsm_login_check(url, verify, user, password, otp=None):
     await _check_url(url)
     entry = url.rstrip("/") + "/webapi/entry.cgi"
     last = 100
-    async with _client(verify) as c:
+    async with _client(await _verify(url, verify)) as c:
         for session in ("SynoArgus", "SurveillanceStation"):
             params = {"api": "SYNO.API.Auth", "version": "6", "method": "login",
                       "account": user, "passwd": password, "session": session, "format": "sid"}
@@ -80,17 +155,22 @@ async def dsm_login_check(url, verify, user, password, otp=None):
                 params["otp_code"] = otp
             try:
                 r = await c.post(entry, data=params)   # i kroppen, så att lösenordet inte hamnar i någon logg
-                j = r.json()
             except Exception as e:
-                raise SynologyError(0, tr("Kunde inte nå DSM på {url}: {e}", url=url, e=type(e).__name__))
-            if j.get("success"):
+                if not _retried and await _renewed(url, e):
+                    return await dsm_login_check(url, verify, user, password, otp, _retried=True)
+                raise _unreachable(url, e)
+            try:
+                j = _answer(r)
+            except SynologyError as e:
+                raise SynologyError(0, str(e))      # något annat än NAS:en svarar: säger inget om lösenordet
+            if j.get("success") is True:
                 try:
                     await c.get(entry, params={"api": "SYNO.API.Auth", "version": "6", "method": "logout",
-                                               "session": session, "_sid": j["data"]["sid"]})
+                                               "session": session, "_sid": _sid(j)})
                 except Exception:
                     pass
                 return True
-            last = j.get("error", {}).get("code", 100)
+            last = _code(j)
             log.info("DSM-inloggning för %s med session %s gav kod %s", user, session, last)
             if last not in (401, 402):   # konto som bara får använda Surveillance Station: pröva den sessionen
                 break
@@ -105,6 +185,9 @@ LOGIN_RETRY_S = 900
 NET_BACKOFF = (10, 20, 40, 80, 160, 300)     # sekunder vid nätverksfel
 
 
+_tasks = set()
+
+
 class SurveillanceStation:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -112,6 +195,7 @@ class SurveillanceStation:
         self._lock = asyncio.Lock()
         self._client = None
         self._client_key = None
+        self._url = ""              # adressen som sid gäller
         self.login_fail = None      # {"code", "error", "since", "next", "attempts", "stop"} när inloggningen inte fungerar
         self.override = None        # obekräftade uppgifter medan installationen provar dem
         self.on_login_change = None  # anropas (fail-dict eller None) när inloggningen slutar/börjar fungera
@@ -120,20 +204,56 @@ class SurveillanceStation:
         s = self.override or self.cfg.get("synology")
         return s["url"].rstrip("/"), s["user"], s["password"], bool(s.get("verify_tls"))
 
-    def _http(self):
+    async def _http(self):
         url, user, _, verify = self._settings()
-        key = (url, user, verify)
+        ctx = await _verify(url, verify)
+        key = (url, user, ctx)
         if self._client is None or self._client_key != key:
-            if self._client is not None:
-                asyncio.ensure_future(self._client.aclose())
-            self._client = _client(verify)
+            old, sid = self._client, self.sid
+            self._client = _client(ctx)
             self._client_key = key
             self.sid = None
+            if old is not None:
+                self._background(self._leave(old, self._url, sid, close=True))
+            self._url = url
         return self._client
+
+    @staticmethod
+    def _background(coro):
+        try:
+            t = asyncio.get_running_loop().create_task(coro)
+            _tasks.add(t)
+            t.add_done_callback(_tasks.discard)
+        except RuntimeError:            # ingen loop igång
+            coro.close()
+
+    async def _leave(self, client, url, sid, close=False):
+        """Loggar ut från NAS:en, så att gamla inloggningar inte ligger kvar där."""
+        try:
+            if sid:
+                await client.get(url + "/webapi/entry.cgi", params={
+                    "api": "SYNO.API.Auth", "version": "6", "method": "logout", "session": "SurveillanceStation",
+                    "_sid": sid})
+        except Exception as e:
+            log.debug("Utloggning från Surveillance Station: %s", type(e).__name__)
+        finally:
+            if close:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+    async def logout(self):
+        """När SynoArgus stängs av."""
+        sid, self.sid = self.sid, None
+        if self._client and sid:
+            await self._leave(self._client, self._url, sid)
 
     def reset(self):
         """Nya inställningar eller ett test: logga in på nytt och pröva direkt även efter ett inloggningsfel."""
-        self.sid = None
+        sid, self.sid = self.sid, None
+        if self._client and sid:
+            self._background(self._leave(self._client, self._url, sid))
         if self.login_fail:
             self.login_fail = {**self.login_fail, "next": 0}
 
@@ -167,7 +287,7 @@ class SurveillanceStation:
         except Exception as e:
             log.warning("Notis om inloggningen: %s", e)
 
-    async def _login(self):
+    async def _login(self, retried=False):
         url, user, password, _ = self._settings()
         if not url or not user:
             raise SynologyError(0, tr("Synology-anslutningen är inte inställd"))
@@ -176,20 +296,25 @@ class SurveillanceStation:
             raise SynologyError(f["code"], f["error"])
         await _check_url(url)
         try:
-            r = await self._http().post(url + "/webapi/entry.cgi", data={
-                "api": "SYNO.API.Auth", "version": "6", "method": "login",
-                "account": user, "passwd": password, "session": "SurveillanceStation", "format": "sid"})
-            j = r.json()
-        except Exception as e:
-            err = SynologyError(0, tr("Kunde inte nå DSM på {url}: {e}", url=url, e=type(e).__name__))
-            self._fail(0, str(err), False)
+            client = await self._http()
+            try:
+                r = await client.post(url + "/webapi/entry.cgi", data={
+                    "api": "SYNO.API.Auth", "version": "6", "method": "login",
+                    "account": user, "passwd": password, "session": "SurveillanceStation", "format": "sid"})
+            except Exception as e:
+                if not retried and await _renewed(url, e):
+                    return await self._login(retried=True)
+                raise _unreachable(url, e)
+            j = _answer(r)
+            sid = _sid(j) if j.get("success") is True else None
+        except SynologyError as err:
+            self._fail(err.code, str(err), err.code == CERT)
+            raise
+        if not sid:
+            err = SynologyError(_code(j), auth=True)
+            self._fail(err.code, str(err), err.code in LOGIN_STOP)
             raise err
-        if not j.get("success"):
-            code = j.get("error", {}).get("code", 100)
-            err = SynologyError(code, auth=True)
-            self._fail(code, str(err), code in LOGIN_STOP)
-            raise err
-        self.sid = j["data"]["sid"]
+        self.sid = sid
         log.info("Inloggad i Surveillance Station som %s", user)
         if self.login_fail:
             was = self.login_fail
@@ -203,28 +328,46 @@ class SurveillanceStation:
                 await self._login()
             sid = self.sid
         url, *_ = self._settings()
-        r = await self._http().get(url + "/webapi/entry.cgi", params={**params, "_sid": sid})
-        ctype = r.headers.get("content-type", "")
-        if raw and ctype.startswith("image/"):
-            return r.content
+        client = await self._http()
         try:
-            j = r.json()
-        except Exception:
-            raise SynologyError(100, tr("Oväntat svar från Synology ({code}, {ctype})", code=r.status_code, ctype=ctype))
-        if not j.get("success"):
-            code = j.get("error", {}).get("code", 100)
-            if retry and code in (105, 106, 107, 119):
+            r = await client.get(url + "/webapi/entry.cgi", params={**params, "_sid": sid})
+        except Exception as e:
+            if is_cert_error(e) and retry:          # inloggningen avgör om det nya certifikatet godtas
                 self.sid = None
                 return await self._call(params, raw=raw, retry=False)
+            raise
+        ctype = str(r.headers.get("content-type", ""))
+        if raw and ctype.startswith("image/"):
+            return r.content
+        j = _answer(r)
+        if j.get("success") is not True:
+            code = SynologyError(_code(j)).code
+            if retry and code in (105, 106, 107, 119):
+                await self._expired(sid)
+                return await self._call(params, raw=raw, retry=False)
             raise SynologyError(code)
+        if raw:
+            raise SynologyError(100, tr("Oväntat svar från Synology ({code}, {ctype})", code=r.status_code, ctype=ctype[:80]))
         return j.get("data")
+
+    async def _expired(self, sid):
+        """Inloggningen gäller inte längre. Har någon annan redan loggat in på nytt används den."""
+        if self.sid == sid:
+            self.sid = None
+            if self._client:
+                self._background(self._leave(self._client, self._url, sid))
 
     async def list_cameras(self):
         data = await self._call({
             "api": "SYNO.SurveillanceStation.Camera", "version": "9", "method": "List",
             "basic": "true", "streamInfo": "true"})
         cams = []
-        for c in data.get("cameras", []):
+        found = data.get("cameras") if isinstance(data, dict) else None
+        if not isinstance(found, list):
+            raise SynologyError(100, tr("Synology skickade ett svar som SynoArgus inte förstår"))
+        for c in found:
+            if not isinstance(c, dict) or not isinstance(c.get("newName") or c.get("name"), str):
+                continue
             cams.append({
                 "id": c.get("id"),
                 "name": c.get("newName") or c.get("name"),
@@ -284,10 +427,11 @@ class SurveillanceStation:
         """Adresser till kamerornas liveström (RTSP m.m.) från Surveillance Station: {id: {...}}."""
         data = await self._try_versions("SYNO.SurveillanceStation.Camera", "GetLiveViewPath", ("9", "8", "7"),
                                         {"idList": ",".join(str(i) for i in cam_ids)})
-        items = data if isinstance(data, list) else (data or {}).get("pathInfos") or (data or {}).get("cameras") or []
+        d = data if isinstance(data, dict) else {}
+        items = data if isinstance(data, list) else d.get("pathInfos") or d.get("cameras") or []
         out = {}
-        for it in items:
-            if isinstance(it, dict) and it.get("id") is not None:
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, dict) and str(it.get("id")).isdigit():
                 out[int(it["id"])] = it
         return out, data
 
@@ -296,7 +440,8 @@ class SurveillanceStation:
         data = await self._try_versions("SYNO.SurveillanceStation.Recording", "List", ("6", "5", "4"), {
             "offset": "0", "limit": str(limit), "cameraIds": ",".join(str(i) for i in cam_ids),
             "fromTime": str(int(start)), "toTime": str(int(end))})
-        items = (data or {}).get("recordings") or (data or {}).get("events") or []
+        d = data if isinstance(data, dict) else {}
+        items = d.get("recordings") or d.get("events") or []
         return parse_recordings(items), data
 
     async def open_recording(self, rec_id, offset_ms=None, play_ms=None):
@@ -307,7 +452,7 @@ class SurveillanceStation:
                 await self._login()
             sid = self.sid
         url, *_ = self._settings()
-        client = self._http()
+        client = await self._http()
         last = None
         for v in ("6", "5", "4"):
             params = {"api": "SYNO.SurveillanceStation.Recording", "version": v, "method": "Download",
@@ -325,12 +470,12 @@ class SurveillanceStation:
             body = await r.aread()
             await r.aclose()
             try:
-                code = json.loads(body).get("error", {}).get("code", 100)
+                code = SynologyError(_code(json.loads(body))).code
             except Exception:
                 code = 100
             last = SynologyError(code)
             if code in (105, 106, 107, 119):
-                self.sid = None
+                await self._expired(sid)
             if code not in (102, 103, 104):
                 break
         raise last or SynologyError(100)

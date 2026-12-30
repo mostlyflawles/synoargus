@@ -110,7 +110,7 @@ for bad in (None, "", "a.b", tok(nonce="X"), tok(nonce=None), tok(iss="https://e
     try: auth.check_id_token(bad, S, conf, "N"); raise SystemExit(f"accepted {bad}")
     except ValueError: pass
 def finish(id_token, info=None):
-    auth._discovery.clear()
+    auth._discovery.clear(); auth._used_states.clear()
     d = {**conf, "authorization_endpoint": "https://nas.local/a", "token_endpoint": "https://nas.local/t", "userinfo_endpoint": "https://nas.local/u"}
     httpx.RESPONSES[:] = [httpx.Response(200, d), httpx.Response(200, {"id_token": id_token, "access_token": "A"}), httpx.Response(200, info or {})]
     ck = auth.sign(config.get("secret"), {"s": "st", "n": "N", "exp": time.time() + 60})
@@ -142,7 +142,7 @@ async def slow(url, verify, user, pw, otp=None):
     if pw != "ok": raise main.SynologyError(400)
 main.dsm_login_check = slow; main._fails.clear()
 async def burst(): return await asyncio.gather(*(main.login(Req(host=f"93.184.216.{i}"), {"user": "mittkonto", "password": "x"}) for i in range(30)), return_exceptions=True)
-res = run(burst()); assert len(CALLS) == 4 and sorted({e.status_code for e in res}) == [401, 429], (len(CALLS), res)
+res = run(burst()); assert len(CALLS) == 3 and sorted({e.status_code for e in res}) == [401, 429], (len(CALLS), res)
 fails(main.login(Req(host="93.184.216.99"), {"user": "mittkonto", "password": "ok"}), 429)
 assert run(main.login(Req(host="192.168.1.9"), {"user": "mittkonto", "password": "ok"})).status_code == 200          # home still works
 main._fails.clear()
@@ -162,7 +162,7 @@ SEEN = []
 async def cams():
     SEEN.append(main.ss._settings()[0]); assert config.get("synology", "url") == ""; await asyncio.sleep(0.03); return [{"id": 1, "name": "Yard"}]
 real_list = main.ss.list_cameras; main.ss.list_cameras = cams
-async def two(): return await asyncio.gather(*(main.setup(Req(), {"synology": {"url": f"http://n{i}", "user": f"u{i}", "password": "p"}}) for i in (1, 2)), return_exceptions=True)
+async def two(): return await asyncio.gather(*(main.setup(Req(), {"code": main.setup_code(), "synology": {"url": f"http://n{i}", "user": f"u{i}", "password": "p"}}) for i in (1, 2)), return_exceptions=True)
 res = run(two()); assert res[0].status_code == 200 and res[1].status_code == 409 and SEEN == ["http://n1"], (res, SEEN)
 assert config.get("synology", "url") == "http://n1" and main.ss.override is None
 main.ss.list_cameras = real_list; config.update(lambda d: (d.clear(), d.update(saved))); main._fails.clear()
@@ -232,6 +232,23 @@ for bad in (pt(pickle.dumps(Evil(), 2)), pt(pickle.dumps(Evil(), 4)), pt(b"\x80\
             pt(b"\x80\x02}.", ["m/code/x.py"]), pt(b"garbage"), __file__):
     try: check_model.check(bad); raise SystemExit("accepted")
     except check_model.Unsafe: pass
+# only the parts torch.save writes, a constructor never runs with values from the file, and the new file has the checked parts
+import pickletools
+for extra in (["m/other.txt"], ["n/version"], ["m/DATA.pkl"], ["m/data/x"], ["m/../version"]):
+    try: check_model.check(pt(b"\x80\x02}.", extra)); raise SystemExit(extra)
+    except check_model.Unsafe: pass
+for bad in (b"\x80\x02cultralytics.nn.tasks\nDetectionModel\nX\x01\x00\x00\x00a\x85R.", b"\x80\x02ctorch.nn.modules.conv\nConv2d\n)R.",
+            b"\x80\x02(X\x01\x00\x00\x00aiultralytics.nn.tasks\nDetectionModel\n."):
+    try: check_model.check(pt(bad)); raise SystemExit("called")
+    except check_model.Unsafe: pass
+good = pt(b"\x80\x02ctorch.nn.modules.conv\nConv2d\n)\x81}(X\x01\x00\x00\x00aK\x01ub.", ["m/version", "m/byteorder", "m/data/0", "m/.data/serialization_id"])
+check_model.repack(good, good + "2")
+with zipfile.ZipFile(good) as a, zipfile.ZipFile(good + "2") as b:
+    assert a.namelist() == b.namelist() and all(a.read(n) == b.read(n) for n in a.namelist())
+with open(good, "rb") as f: raw = f.read()
+with open(good, "wb") as f: f.write(b"junk" + raw)
+try: check_model.check(good); raise SystemExit("junk before the zip")
+except check_model.Unsafe: pass
 print("J model files OK")
 
 # ---- calibration without values is refused, can always be stopped, and ends with its camera

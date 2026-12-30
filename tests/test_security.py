@@ -38,7 +38,7 @@ for r in (Req("93.184.216.9", login=False), Req("93.184.216.9", {"x-forwarded-fo
     except main.HTTPException as e: assert e.status_code == 403
 async def boom(): raise SynologyError(400, "wrong password")
 main.ss.list_cameras = boom
-try: run(main.setup(Req(login=False), {"url": "https://nas.local:5001", "user": "u", "password": "secret"})); raise SystemExit("x")
+try: run(main.setup(Req(login=False), {"code": main.setup_code(), "url": "https://nas.local:5001", "user": "u", "password": "secret"})); raise SystemExit("x")
 except main.HTTPException as e: assert e.status_code == 400
 assert config.get("synology", "url") == "" and config.get("synology", "password") == "" and not config.get("setup_done")
 
@@ -52,12 +52,12 @@ main._fails.clear(); codes = []
 for i in range(14):
     try: run(main.login(Req(f"93.184.216.{i}", login=False), {"user": "Anna", "password": "x"}))
     except main.HTTPException as e: codes.append(e.status_code)
-assert codes == [401] * 4 + [429] * 10, codes       # at most 4 reach DSM, which would otherwise block SynoArgus itself
+assert codes == [401] * 3 + [429] * 11, codes       # at most 3 reach DSM, which would otherwise block SynoArgus itself
 main._fails.clear(); codes = []
 for i in range(7):
     try: run(main.login(Req("93.184.216.50", login=False), {"user": f"user{i}", "password": "x"}))
     except main.HTTPException as e: codes.append(e.status_code)
-assert codes == [401] * 5 + [429] * 2, codes        # same answer whether the account is allowed or not
+assert codes == [401] * 3 + [429] * 4, codes        # same answer whether the account is allowed or not
 main._fails.clear()
 print("A address and login OK")
 

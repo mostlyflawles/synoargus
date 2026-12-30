@@ -454,11 +454,12 @@ async function renderOverview() {
     sb.onclick = () => { video.muted = !video.muted; showSound(); if (!video.muted) video.play().catch(() => {}); };
     showSound();
     let wasFull = false, closed = false;
-    const close = () => {
+    const close = byBack => {
       if (closed) return; closed = true;
       stopTiles(); try { video.pause(); video.removeAttribute('src'); video.load(); } catch (err) { /* */ }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       off(); ov.remove();
+      if (byBack !== true) closeLayer();
       if (!O.alive) return;
       O.mode === 'live' ? drawGrid() : seek(T || current(), O.playing);
       $$('.ov-tile[data-cam]', main).find(x => x.dataset.cam === cam)?.focus({ preventScroll: true });     // tillbaka till rutan man kom från
@@ -474,7 +475,8 @@ async function renderOverview() {
     const off = () => { document.removeEventListener('keydown', keys); document.removeEventListener('fullscreenchange', fsChange); };
     document.addEventListener('keydown', keys); document.addEventListener('fullscreenchange', fsChange);
     $('#ovClose').onclick = close; $('#ovClose').focus();
-    stoppers.add(() => { off(); if (ov.isConnected) ov.remove(); });
+    openLayer(close);
+    stoppers.add(() => { off(); if (ov.isConnected) { ov.remove(); closeLayer(); } });
     if (ov.requestFullscreen) ov.requestFullscreen().catch(() => { /* fungerar inte överallt */ });
   }
 

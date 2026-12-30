@@ -13,6 +13,9 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}\Z")       # id på notifieringar (hamn
 TOPIC_RE = re.compile(r"^[-_A-Za-z0-9]{1,64}\Z")     # ämnen i ntfy (blir en del av adressen)
 
 
+MAX_LIST = 1000             # så långa får listor med konton, kameror, typer och lägen vara
+
+
 class Invalid(ValueError):
     """Ogiltigt värde; args[0] är fältets namn."""
 
@@ -74,15 +77,11 @@ def _base_url(v, field, maxlen=500):
 def _strlist(v, field, allowed=None, maxlen=200):
     if v is None:
         return []
-    if not isinstance(v, list):
+    if not isinstance(v, list) or len(v) > MAX_LIST:
         raise Invalid(field)
-    out = []
-    for x in v:
-        if not isinstance(x, str) or len(x) > maxlen or not storable(x):
-            raise Invalid(field)
-        if (allowed is None or x in allowed) and x not in out:
-            out.append(x)
-    return out
+    if any(not isinstance(x, str) or len(x) > maxlen or not storable(x) for x in v):
+        raise Invalid(field)
+    return [x for x in dict.fromkeys(v) if allowed is None or x in allowed]
 
 
 def box(z, field):
@@ -123,7 +122,7 @@ def camera(body, labels):
         if u and u != "********" and (not u.startswith(("rtsp://", "rtsps://", "http://", "https://"))
                                       or re.search(r"[\x00-\x20\x7f]", u)):
             raise Invalid("stream_url")
-        out["stream_url"] = u
+        out["stream_url"] = net.encode_stream(u)
     if "zones" in body:
         zones = body["zones"] or []
         if not isinstance(zones, list) or len(zones) > 50:
@@ -254,7 +253,7 @@ def settings(new, model_names=None):
             out["schedule"] = rows
         new["mode_auto"] = out
     if "modes" in new:
-        if not isinstance(new["modes"], list):
+        if not isinstance(new["modes"], list) or len(new["modes"]) > MAX_LIST:
             raise Invalid("modes")
         clean, seen = [], set()
         for m in new["modes"]:

@@ -4,7 +4,8 @@ import os
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .config import TYPE_NAMES_SV
+from .config import type_name
+from .i18n import lang
 
 
 def in_zone(det, zone, w, h, ignore_all=False):
@@ -104,7 +105,7 @@ def draw(img, dets, zones=None, draw_all=False, area=None):
         color = (255, 59, 48) if det.get("valid") else (160, 160, 160)
         box = [det["x1"], det["y1"], det["x2"], det["y2"]]
         d.rectangle(box, outline=color, width=lw)
-        text = f"{TYPE_NAMES_SV.get(det['label'], det['label'])} {det['confidence']:.0f}%"
+        text = f"{type_name(det['label'], lang())} {det['confidence']:.0f}%"
         tb = d.textbbox((0, 0), text, font=font)
         tw, th = tb[2] - tb[0], tb[3] - tb[1]
         ty = det["y1"] - th - 2 * lw if det["y1"] - th - 2 * lw > 0 else det["y1"]

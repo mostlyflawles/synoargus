@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.0 (build 26) – 2026-12-30
+**Login and security**
+- **A new installation asks for a one-time code** that is only shown in the container's log. Existing installations are not affected.
+- **The certificate of the NAS is remembered.** If the NAS suddenly shows another one, no password is sent. A notification is sent and the change is approved, with the password, under *Settings > Connection*. A certificate renewed by an ordinary issuer (Let's Encrypt) is accepted by itself. The same applies to the SSO server.
+- **Log out ends the login on the server too**, and live video stops at once. An account that is removed from the list is logged out for good, even if it is added again.
+- *Log out everywhere* can change the key for webhooks at the same time.
+- `SYNOARGUS_UNLOCK` no longer changes the settings: everyone can log in only while the line is there.
+- Login attempts are limited separately for the home network, for the outside and for browsers that have been logged in before, so that someone else's attempts do not lock you out.
+- A warning when the list of allowed accounts is empty, and when the NAS address is http.
+- Import shows changes to SSO, login methods and certificate checks, and where notifications go.
+- The password in a camera's video address is hidden on the page.
+- `/api/notify` only sends notifications set to *Only when called*, and only for the cameras and types they are set to. The answer no longer contains technical errors.
+- Limits for size, time and number of requests. Settings, history and images are readable by root only. Images are not kept in the browser's cache.
+- The converter only loads a new file with the checked parts of the model.
+- SynoArgus logs out from Surveillance Station when it stops or the settings change.
+
+**Fixes**
+- A page that gets no answer says so, instead of showing *Loading…* for ever.
+- *Events* says when events cannot be fetched, with a button to try again.
+- The back button in full screen on phones without a full screen of their own (iPhone) closes the picture and stays on the page.
+- The type names drawn in the pictures follow the language.
+- *Watch*: "someone lingers" is tried again if the AI first saw a vehicle. Fetched pictures no longer stay in memory.
+- An unexpected answer from the NAS gives an explanation instead of a technical text.
+
 ## 1.3.0 (build 25) – 2026-12-30
 **Notifications**
 - **Three new attempts** when a notification cannot be sent: after 15 seconds, 1 minute and 5 minutes, also after a restart. The text says when it happened, and Events shows *trying again 14:32*. A wrong key or address is not tried again.

@@ -158,6 +158,30 @@ EN = {
         "The NAS did not accept the new password: {e} To save it anyway, enter the old password for {u}.",
     "Surveillance Station slog inte på regeln. Slå på den i Action Rules i Surveillance Station.":
         "Surveillance Station did not turn the rule on. Turn it on under Action Rules in Surveillance Station.",
+    # 1.3.0 bygge 26
+    "Videoadressen är ändrad. Skriv lösenordet i den igen, så att det sparade inte skickas till fel ställe.":
+        "The video address has changed. Enter the password in it again, so that the saved one is not sent to the wrong place.",
+    "Fel engångskod. Den står i loggen för containern synoargus i Container Manager.":
+        "Wrong one-time code. It is in the log of the synoargus container in Container Manager.",
+    "Anropet kom från en annan sida än SynoArgus": "The request came from another page than SynoArgus",
+    "AI:n visar redan livebilder i andra fönster. Stäng dem först.":
+        "The AI already shows live images in other windows. Close them first.",
+    "Certifikatet har ändrats igen eller är redan godkänt. Ladda om sidan.":
+        "The certificate has changed again or is already approved. Reload the page.",
+    "Notifieringen är inte inställd på att skickas när den anropas":
+        "The notification is not set to be sent when called",
+    "Notifieringen kunde inte skickas. Orsaken står under Händelser.":
+        "The notification could not be sent. The reason is under Events.",
+    "NAS:en visar ett annat certifikat än det som är sparat": "The NAS shows another certificate than the saved one",
+    "NAS:en visar ett annat certifikat än det som är sparat. Lösenordet skickades därför inte. Vad du gör åt det står i guiden, under Felsökning.":
+        "The NAS shows another certificate than the saved one. The password was therefore not sent. The guide explains what to do, under Troubleshooting.",
+    "NAS:en visar ett annat certifikat än det som är sparat. Lösenordet skickades därför inte. Har du bytt certifikat: godkänn det under Inställningar > Anslutning.":
+        "The NAS shows another certificate than the saved one. The password was therefore not sent. If you have changed the certificate, approve it under Settings > Connection.",
+    "NAS:en svarar inte. Vänta en stund och försök igen. Orsaken står i loggen.":
+        "The NAS does not answer. Wait a moment and try again. The reason is in the log.",
+    "Inspelningen är för stor eller tar för lång tid att hämta": "The recording is too large or takes too long to fetch",
+    "Det finns för lite ledigt utrymme för att hämta inspelningen": "There is too little free space to fetch the recording",
+    "Synology skickade ett svar som SynoArgus inte förstår": "Synology sent an answer that SynoArgus does not understand",
 }
 
 

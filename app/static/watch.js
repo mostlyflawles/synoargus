@@ -195,7 +195,8 @@ async function renderWatch() {
       const r = await fetch(`/api/cameras/${enc}/snapshot?_=${Date.now()}`);
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
       const u = URL.createObjectURL(await r.blob());
-      img.onload = () => { $('#wBox').hidden = false; draw(); };
+      img.onload = () => { URL.revokeObjectURL(u); if (!img.isConnected) return; $('#wBox').hidden = false; draw(); };
+      img.onerror = () => URL.revokeObjectURL(u);
       img.src = u;
     } catch (e) { toast(e.message, true); }
     $('#wSnap').disabled = false;

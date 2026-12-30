@@ -33,7 +33,8 @@ class Client:
         DSM["calls"] += 1
         return Resp({"success": True, "data": {"cameras": []}})
 ss = main.ss
-ss._http = lambda: Client()
+async def _client(): return Client()
+ss._http = _client
 
 NOTES = []
 async def fake_send(n, event, jpeg):

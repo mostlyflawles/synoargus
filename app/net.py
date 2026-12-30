@@ -3,7 +3,8 @@ import asyncio
 import ipaddress
 import re
 import socket
-from urllib.parse import unquote, urlsplit
+import time
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import HTTPException
 
@@ -12,6 +13,9 @@ OWN_PORTS = (1984, 8686)
 DEFAULT_PORTS = {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322}
 MAX_BODY = 1024 * 1024
 MAX_IMPORT = 4 * 1024 * 1024
+MAX_ANONYMOUS = 32 * 1024           # utan inloggning: räcker till inloggning, installation och webhooks
+MAX_WAITING = 24 * 1024 * 1024      # alla anrop tillsammans som håller på att tas emot
+BODY_S = 30                         # så länge får ett anrop ta att skicka
 
 
 class Blocked(ValueError):
@@ -106,6 +110,11 @@ async def check_target(url):
         raise Blocked("Adressen går till en tjänst inne i SynoArgus / the address is a service inside SynoArgus")
 
 
+def encode_stream(url):
+    """Citattecken och liknande i ett lösenord skrivs som %22 osv. Då går adressen alltid att känna igen och dölja."""
+    return re.sub(r"[\"'<>\\]", lambda m: quote(m.group(0)), str(url or ""))
+
+
 def stream_ok(url):
     """Videoadresser får bara vara rtsp eller http. go2rtc kan annars starta program (t.ex. exec:)."""
     url = str(url or "")
@@ -124,31 +133,54 @@ def stream_ok(url):
 
 
 class BodyLimit:
-    """ASGI: avvisar för stora anrop innan de läses in i minnet."""
+    """ASGI: avvisar för stora och för långsamma anrop innan de har lästs in i minnet. Utan en giltig inloggning
+    tas bara små anrop emot."""
 
-    def __init__(self, app):
+    def __init__(self, app, logged_in=lambda cookies: True):
         self.app = app
+        self.logged_in = logged_in          # får rubriken Cookie, svarar om inloggningen gäller
+        self.waiting = 0
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         limit = MAX_IMPORT if scope.get("path") == "/api/import" else MAX_BODY
-        size = dict(scope.get("headers") or []).get(b"content-length", b"")
-        if size.isdigit() and int(size) > limit:
+        headers = dict(scope.get("headers") or [])
+        size = headers.get(b"content-length", b"")
+        if size == b"0" or (not size and b"transfer-encoding" not in headers):
+            return await self.app(scope, receive, send)         # inget innehåll
+        if not (size.isdigit() and int(size) <= MAX_ANONYMOUS) \
+                and not self.logged_in(headers.get(b"cookie", b"").decode("latin-1")):
+            limit = MAX_ANONYMOUS
+        if (size.isdigit() and int(size) > limit) or self.waiting > MAX_WAITING:
             body = b'{"detail":"Request too large"}'
             await send({"type": "http.response.start", "status": 413, "headers": [
                 (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
                 (b"connection", b"close")]})
             await send({"type": "http.response.body", "body": body})
             return
-        got = 0
+        got, done = 0, False
+        deadline = time.monotonic() + BODY_S
 
         async def counted():
-            nonlocal got
-            msg = await receive()
+            nonlocal got, done
+            if done:
+                return await receive()
+            try:
+                msg = await asyncio.wait_for(receive(), max(0.01, deadline - time.monotonic()))
+            except asyncio.TimeoutError:
+                raise HTTPException(408, "Request too slow")
             if msg["type"] == "http.request":
-                got += len(msg.get("body") or b"")
-                if got > limit:
+                n = len(msg.get("body") or b"")
+                got += n
+                self.waiting += n
+                done = not msg.get("more_body")
+                if got > limit or self.waiting > MAX_WAITING:
                     raise HTTPException(413, "Request too large")
+            else:
+                done = True
             return msg
-        await self.app(scope, counted, send)
+        try:
+            await self.app(scope, counted, send)
+        finally:
+            self.waiting -= got

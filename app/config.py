@@ -13,6 +13,8 @@ DB_PATH = os.path.join(DATA_DIR, "history.db")
 MODEL_DIR = os.environ.get("SYNOARGUS_MODELS", "/models")          # inbyggda modeller (i imagen)
 USER_MODEL_DIR = os.path.join(DATA_DIR, "models")                   # egna modeller (konverteraren)
 DEFAULT_MODEL = "yolox_s"
+# Allt SynoArgus sparar (inställningar, bilder, historik) ska bara SynoArgus själv kunna läsa
+os.umask(0o077)
 GITHUB_REPO = os.environ.get("SYNOARGUS_REPO", "mostlyflawles/synoargus")
 
 # Typer som modellen kan (COCO). Vi visar de vanligaste först i gränssnittet.
@@ -75,6 +77,8 @@ DEFAULTS = {
     "secret": None,           # signerar inloggningscookies
     "trigger_token": None,    # skyddar /api/trigger
     "session_epoch": 0,       # höjs vid "Logga ut överallt": äldre inloggningar slutar gälla
+    "sessions": None,         # avslutade inloggningar, se auth.py
+    "pins": {},               # sparade certifikat: adress -> {pem, names, since}, se tls.py
     "synology": {
         "url": "",            # t.ex. http://192.168.1.10:5000
         "user": "",

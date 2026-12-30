@@ -178,7 +178,8 @@ nobody is home:
    ```
 
    and the notification is sent with the event's image and text. `&text=…` replaces the text. Without `event` the
-   latest event waiting for that notification is sent. The page shows the URL under each such notification.
+   latest event waiting for that notification is sent. Only notifications set to *Only when called* can be sent this way, and
+   only for events from the cameras and types that the notification is set to. The page shows the URL under each such notification.
 3. **Send anyway after X min** (0 = never) sends it anyway if nobody has called, marked *sent without confirmation*.
 
 Waiting notifications are marked ⏳ under Events and can be requested for 24 hours.
@@ -509,7 +510,7 @@ The built-in models are YOLOX tiny/s/m (Apache-2.0). You can add Ultralytics mod
    under ~1 s per image is good.
 
 A `.pt` file can contain program code. The converter reads the file first and refuses anything that is not an ordinary Ultralytics
-model; the log says what it found. If you trust the file anyway, add `TRUST_MODELS=1` under `environment:` for the converter.
+model, and loads a new file with only the checked parts; the log says what it found. If you trust the file anyway, add `TRUST_MODELS=1` under `environment:` for the converter.
 
 **A model that sees smaller objects (`IMGSZ`).** A model analyses the image at 640 x 640 pixels. The converter can make one for
 1280 x 1280, which finds people and animals further away:
@@ -561,6 +562,9 @@ Every import is checked; invalid values are refused with the name of the field.
   and use the usual address. Alerts still reach you, since they are sent out from the NAS.
 - **Use https if you log in from outside your home network** – see [Install as an app](#9-install-as-an-app-pwa-and-https).
   Over http the password can be read on the way; the login page says so.
+- **Use https to the NAS too** (`https://<NAS-IP>:5001`). SynoArgus remembers the certificate the first time and does not send the
+  password if the NAS shows another one later – see [Troubleshooting](#troubleshooting). If the NAS has a certificate from an ordinary
+  issuer and you use its name as the address, tick *Check HTTPS certificate* instead.
 - **A saved password belongs to its address.** If you change the address of the NAS, a notification or SSO, you have to enter the
   password again.
 - **Changing the NAS address or who may log in** requires the password that is saved for the Surveillance Station account, even
@@ -570,7 +574,12 @@ Every import is checked; invalid values are refused with the name of the field.
   may not contain a user name (`name@`). The live video program (go2rtc) has no network port at all.
 - **No statistics leave the NAS.** OpenVINO, and Ultralytics in the converter, otherwise send usage statistics to Google. Both are
   turned off from 1.3.0.
-- **Log out everywhere** (Settings > Login and security) ends every session. Turning off a login method also ends its sessions.
+- **Log out everywhere** (Settings > Login and security) ends every session. Turning off a login method, or removing
+  an account from the list, ends its sessions for good. *Log out* ends that login on the server too. An account that is disabled in
+  DSM stays logged in here for up to 30 days: remove it from the list or log out everywhere.
+- **If someone unauthorised has been logged in**, tick *Change the key for webhooks too* when you log out everywhere: the key is
+  shown to everyone who is logged in.
+- **Leave the list of allowed accounts empty only if everyone on the NAS may see the cameras** and change the settings.
 - Passwords and keys are stored in plain text in `data/config.json`, readable by root only. SynoArgus keeps the
   previous version as `config.json.bak` and uses it if the file cannot be read. If both are damaged SynoArgus locks itself
   (see [Troubleshooting](#troubleshooting)) instead of starting a new setup.
@@ -580,11 +589,12 @@ Every import is checked; invalid values are refused with the name of the field.
   security if it leaks. The Action Rules are updated if the account may do that (otherwise use *Update the address* under
   the camera > Link); addresses in other systems you change yourself.
 - *Show raw data from Surveillance Station* masks passwords, keys and the addresses of other rules.
-- Login is throttled: 5 failed attempts per address within 5 minutes, and limits per account and for how many reach DSM, so that
+- Login is throttled: 5 failed attempts per address within 5 minutes, and limits per account and for how many reach DSM (with separate shares for the home network, the outside and
+  browsers that have been logged in before), so that
   someone guessing does not get SynoArgus blocked by DSM. A correct password does not count.
 - Changes are only accepted from SynoArgus' own page, not from other pages open in the same browser. Webhooks are not affected.
 - **MQTT** can be encrypted: *Encrypt the connection (TLS)* on the notification (port 8883 unless you choose another).
-- The first setup is only allowed from the local network.
+- The first setup is only allowed from the local network, and requires the one-time code from the container's log.
 
 ---
 
@@ -602,14 +612,24 @@ SynoArgus cannot log in* (on by default) all active notifications get a message 
 Log in to SynoArgus with your own DSM account: if only the service account may log in and its password is changed, you are
 locked out (see below). SynoArgus warns about this under Settings > Login and security and in the setup.
 
+**"The NAS shows another certificate than the saved one"**
+SynoArgus does not send the password until you have approved the change, and there are no alarms meanwhile. It is expected if you
+have changed the certificate in DSM or reinstalled the NAS. Open Settings > Connection, compare the fingerprint (SHA-256) with the
+one the browser shows for the NAS, and press *Approve the new certificate*. If you did not change anything, find out why before you
+approve: another device may be using the address of the NAS. If you cannot log in to SynoArgus, use `SYNOARGUS_UNLOCK` as below: the
+certificate is then saved again at the start.
+
+**The setup asks for a one-time code**
+It is in the log: Container Manager > Container > synoargus > Log, on the line *one-time setup code*. A restart gives a new code.
+
 **SynoArgus is locked**
 Both `data/config.json` and `config.json.bak` are damaged. Nothing is overwritten and nothing is analysed. Put back a working
 `config.json`, for example from Hyper Backup, and restart the container. Without a copy: move both files away and restart – the
 setup then starts from the beginning. A damaged file that could be replaced by the backup is kept as `config.json.damaged`.
 
 **Locked out of SynoArgus**
-Remove the `#` in front of `- SYNOARGUS_UNLOCK=1` in `docker-compose.yml` and build the project. All DSM accounts can now log in.
-Add your account under Settings > Login and security, put the `#` back and build again.
+Remove the `#` in front of `- SYNOARGUS_UNLOCK=1` in `docker-compose.yml` and build the project. All DSM accounts can log in as
+long as the line is there; the settings are not changed, and the certificate of the NAS is saved again. Add your account under Settings > Login and security, put the `#` back and build again.
 (`data/config.json` is readable by root only, so it cannot be opened with Text Editor.)
 
 **"pull access denied" / image not found**

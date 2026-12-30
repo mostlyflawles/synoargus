@@ -84,7 +84,7 @@ def scrub(text, n):
         v = str(n.get(k) or "")
         if len(v) >= 4:
             text = text.replace(v, "***").replace(quote(v, safe=""), "***")
-    return re.sub(r"\b([a-z][a-z0-9+]*://)(?:[^/\s@]*@)?([^/\s?#'\"]+)[^\s'\"]*", r"\1\2/…", text[:2000])[:300]
+    return re.sub(r"\b([a-z][a-z0-9+]{0,20}://)(?:[^/\s@]*@)?([^/\s?#'\"]+)[^\s'\"]*", r"\1\2/…", text[:2000])[:300]
 
 
 PLACEHOLDER_RE = re.compile(r"%([A-Za-zÅÄÖåäö_]+)%")

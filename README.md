@@ -132,7 +132,9 @@ Open `http://<NAS-IP>:8686` **from your local network** (the setup wizard is onl
 
 The wizard asks for:
 
-- **NAS address**, e.g. `http://192.168.1.10:5000`
+- the **one-time code** from the log: Container Manager > **Container** > synoargus > **Log**. It shows that it is you who
+  installs, and not someone else on the network. A new code is made if the container restarts.
+- **NAS address**, e.g. `https://192.168.1.10:5001` (with `http` and port 5000 the password is sent unencrypted on your network)
 - the **SynoArgus DSM user** from step 1.2
 - **your own DSM account** – this becomes the only account allowed to log in to SynoArgus.
   More accounts can be added later under Settings > Login and security. If you leave it empty, the service account becomes the
@@ -161,7 +163,7 @@ the same guide is built into SynoArgus under **Guide** (English and Swedish):
 14. [Troubleshooting](docs/guide.md#troubleshooting)
 
 **Locked out of SynoArgus?** Remove the `#` in front of `- SYNOARGUS_UNLOCK=1` in `docker-compose.yml` and build the
-project. All DSM accounts can now log in. Add your account under Settings > Login and security, put the `#` back and build again.
+project. All DSM accounts can log in as long as the line is there. Add your account under Settings > Login and security, put the `#` back and build again.
 
 ## 5. Updating
 

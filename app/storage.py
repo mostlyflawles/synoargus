@@ -12,6 +12,22 @@ from .config import CAPTURE_DIR, DB_PATH
 _lock = threading.Lock()
 
 
+def protect():
+    """Bara SynoArgus får läsa historiken och bilderna. Gäller även det som sparades före 1.3.0 bygge 26."""
+    def only(path, mode):
+        try:
+            if os.stat(path).st_mode & 0o777 != mode:
+                os.chmod(path, mode)
+        except OSError:
+            pass
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        only(DB_PATH + suffix, 0o600)
+    for root, _, files in os.walk(CAPTURE_DIR):
+        only(root, 0o700)
+        for f in files:
+            only(os.path.join(root, f), 0o600)
+
+
 def _db():
     con = sqlite3.connect(DB_PATH, timeout=10)
     con.row_factory = sqlite3.Row
@@ -70,7 +86,7 @@ def save_event(camera, alarm, types, dets, jpeg, ms, notified=None):
         while True:
             rel = f"{base}.jpg" if n == 0 else f"{base}_{n}.jpg"
             try:
-                fd = os.open(os.path.join(CAPTURE_DIR, rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                fd = os.open(os.path.join(CAPTURE_DIR, rel), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 break
             except FileExistsError:
                 n += 1
@@ -186,7 +202,8 @@ def usage():
 
 
 def enforce_size(max_mb):
-    """Tar bort de äldsta händelserna (med bilder) tills bilderna ryms inom max_mb. 0 = ingen gräns."""
+    """Tar bort händelser (med bilder) tills bilderna ryms inom max_mb. 0 = ingen gräns. Bilder utan larm tas först, de
+    äldsta först: många anrop utan att något har hänt ska inte tränga ut larmen."""
     if not max_mb or max_mb <= 0:
         return 0
     limit = max_mb * 1048576
@@ -203,9 +220,11 @@ def enforce_size(max_mb):
             total += st.st_size
     if total <= limit:
         return 0
-    files.sort()
+    with _lock, _db() as con:
+        alarms = {r["image"] for r in con.execute("SELECT image FROM events WHERE alarm=1 AND image IS NOT NULL")}
+    files = sorted((os.path.relpath(p, CAPTURE_DIR).replace(os.sep, "/") in alarms, at, p, size) for at, p, size in files)
     removed = []
-    for _, p, size in files:
+    for _, _, p, size in files:
         if total <= limit * 0.9:          # lite marginal så att det inte rensas vid varje ny bild
             break
         try:

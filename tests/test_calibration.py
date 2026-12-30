@@ -93,6 +93,7 @@ async def flow():
     try:
         await main.calibration_post("Out", R, {"action": "start", "hours": 24}); raise SystemExit("dup")
     except main.HTTPException as e: assert e.status_code == 409
+    main.calib._reacted = type("NoLimit", (dict,), {"get": lambda s, k, d=None: d})()      # one reaction a second is saved: tested in test_b26.py
     rid = run_["id"]; rr = main.calib._run("Out")
     for i in range(40):  # 40 brusbildpar
         await main.calib._pair(rr)

@@ -37,6 +37,7 @@ PAIR_INTERVAL = 30          # sekunder mellan bildpar
 WALK_FPS = 3                # "Jag går förbi nu": 3 bilder per sekund ...
 WALK_SECONDS = 90           # ... i 90 sekunder
 WALK_GAP = 1.0              # rörelsen mäts mellan bilder 1 s isär (bild i mot i+3)
+MAX_REACTIONS = 20000       # så många reaktioner sparas som mest per kalibrering
 REACTION_AI_GAP = 5         # högst en AI-analys per 5 s och kamera för reaktioner
 MISS_BEFORE, MISS_AFTER = 60, 15   # en reaktion inom detta fönster räknas som träff
 MIN_REACTIONS, MIN_TARGETS, MIN_NOISE = 20, 2, 30
@@ -245,6 +246,7 @@ class CalibrationManager:
         self._next = {}             # run_id -> tid för nästa bildpar
         self._busy = set()
         self._last_react_ai = {}
+        self._reacted = {}          # körning -> (senast sparad, antal)
         self.slow = {}              # run_id -> True om analysen är långsam (glesare bildpar)
         self._walk_task = None
         self.watch_active = lambda: None    # sätts i main: kameran som bevakas, annars None
@@ -397,6 +399,7 @@ class CalibrationManager:
         with _lock, _db() as con:
             con.execute("DELETE FROM calib_samples WHERE run_id=?", (r["id"],))
         self._next.pop(r["id"], None)
+        self._reacted.pop(r["id"], None)
         log.info("Kalibrering för %s klar (%s)", r["camera"], status)
 
     # ---- insamling
@@ -405,6 +408,11 @@ class CalibrationManager:
         if not r:
             return
         now = time.time()
+        # högst en rad i sekunden och MAX_REACTIONS totalt: vem som helst med webhook-nyckeln kan annars fylla databasen
+        last, n = self._reacted.get(r["id"], (0, 0))
+        if now - last < 1 or n >= MAX_REACTIONS:
+            return
+        self._reacted[r["id"]] = (now, n + 1)
         if now - self._last_react_ai.get(camera, 0) < REACTION_AI_GAP or self._any_busy() or self.walking():
             self._add(r["id"], "reaction", walk=now < (r["walk_until"] or 0))
             return

@@ -4,6 +4,7 @@ The tests call the endpoint functions directly, so no web server and no network 
 Only numpy, Pillow and paho-mqtt have to be installed (test_http.py uses the real packages if they are there).
 """
 import os
+import ssl
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -17,6 +18,10 @@ def setup():
     sys.path.insert(0, ROOT)
     sys.path.insert(0, os.path.join(TESTS, "fakes"))
     os.environ.pop("SYNOARGUS_UNLOCK", None)
+    # no network: every https address shows the same certificate (test_tls.py uses real servers)
+    with open(os.path.join(TESTS, "fixtures", "nas.pem"), encoding="ascii") as f:
+        pem = f.read()
+    ssl.get_server_certificate = lambda addr, **kw: pem
     return tmp
 
 

@@ -5,29 +5,8 @@ Repot är publikt. Därför står säkerhetspunkterna bara med nummer och områd
 
 ## Måsten
 
-### Bygge 26: inloggning och säkerhet
-- **S6** Första starten av en ny installation. Viktigast, eftersom appen är publik.
-- **S3** Kontroll av NAS:ens certifikat, och https i guiden.
-- **S4** Inloggningar och utloggning.
-- **S5** `SYNOARGUS_UNLOCK`.
-- **S7** Svar och spärrar vid inloggning.
-- **S9** Gränser för storlek, tid och antal.
-- **S10** Det importen visar om SSO.
-- **S11** Konverteraren. Den används inte just nu men ska finnas kvar.
-- **S12** Det webhook-nyckeln ger tillgång till.
-- **S13** Bilder i webbläsaren, rådata och ett värde på kamerasidan.
-- **S17** Rättigheter på `history.db` och bilderna.
-- **S18** Kamerans strömadress på sidan.
-- **B9** Svarar NAS:en med något oväntat kan felet bli en teknisk text i stället för en förklaring (`app/synology.py`, `_call`).
-- **B10** SynoArgus loggar aldrig ut från NAS:en (`app/synology.py`).
-
-### Bygge 27: sidorna
-- **B1** Svarar inte NAS:en står det "Hämtar…" utan slut. Sätt en tidsgräns, längre för modellbyte och utvärdering (`api()` i `app.js`).
-- **B2** Bilderna har svenska ord även på engelska (`app/filters.py`).
-- **B3** Tillbaka i helskärm på Översikt lämnar hela sidan där webbläsaren saknar egen helskärm, t.ex. iPhone.
-- **B5** Bevakning: "Någon dröjer kvar" prövas inte igen om AI:n först såg ett fordon (`app/watch.py`).
-- **B7** Händelser: går det inte att hämta fler, eller att byta filter, visas inget fel.
-- **B8** Bevakning: varje hämtad bild ligger kvar i minnet tills sidan stängs (`watch.js`).
+- Prova bygge 26 på den riktiga NAS:en: inloggning, larm, livebild och att *Status* inte visar något fel. Testerna har bara en låtsas-NAS.
+- Prova konverteraren hela vägen nästa gång den används. Kontrollen är provad med riktiga modellfiler, men inte exporten till OpenVINO.
 
 ## Förslag
 

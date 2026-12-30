@@ -258,6 +258,8 @@ class WatchCore:
         for t in self.tracks:
             if t.id == track_id:
                 t.fired.discard(key)
+                if key == "linger":
+                    t.fired.discard("stay")     # samma händelse, när någon blir kvar länge i bilden
                 t.recheck = ts + RECHECK_S
 
     def _on(self, key):
@@ -470,7 +472,7 @@ class WatchCore:
                     if "enter" not in t.fired and ts >= t.recheck and self._real(t, en["seconds"]):
                         t.fired.add("enter")
                         self._emit(events, "enter", ts, t)
-                    if "stay" not in t.fired and "enter" in t.fired and ts - t.seg0 >= li["stay_seconds"]:
+                    if "stay" not in t.fired and "enter" in t.fired and ts >= t.recheck and ts - t.seg0 >= li["stay_seconds"]:
                         t.fired.add("stay")
                         self._emit(events, "linger", ts, t, where="image", seconds=round(ts - t.seg0))
                 keep.append(t)

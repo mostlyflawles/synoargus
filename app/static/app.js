@@ -250,10 +250,18 @@ const num = v => (v === '' || v === null || v === undefined) ? null : Number(v);
 async function api(path, opts = {}) {
   const o = { credentials: 'same-origin', ...opts, headers: { 'X-Lang': S.lang, ...(opts.headers || {}) } };
   if (o.body && typeof o.body !== 'string') { o.body = JSON.stringify(o.body); o.headers['Content-Type'] = 'application/json'; }
-  const r = await fetch(path, o);
+  // utan tidsgräns kan en knapp stå och vänta för evigt när nätet försvinner (telefonen byter nät eller går ur räckvidd)
+  const secs = o.slow ? 300 : o.method && o.method !== 'GET' ? 120 : /^\/api\/(state|status|events)/.test(path) ? 25 : 60;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), secs * 1000);
+  o.signal = stop.signal; delete o.slow;
+  let r, j = null;
+  try {
+    r = await fetch(path, o);
+    try { j = await r.json(); } catch (e) { if (stop.signal.aborted) throw e; /* annars: tomt svar */ }
+  } catch (e) {
+    throw new Error(stop.signal.aborted ? t('SynoArgus svarar inte. Kontrollera nätet och försök igen.') : t('Kan inte nå SynoArgus. Kontrollera nätet och försök igen.'));
+  } finally { clearTimeout(timer); }
   if (o.method && o.method !== 'GET') setTimeout(() => { if (typeof refreshSave === 'function') refreshSave(); }, 50);   // sparat: dölj Spara
-  let j = null;
-  try { j = await r.json(); } catch (e) { /* tomt svar */ }
   if (r.status === 401 && S.state?.logged_in) { S.state.logged_in = false; render(); }
   if (!r.ok) { const err = new Error((j && (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail))) || `HTTP ${r.status}`); err.status = r.status; throw err; }
   return j;
@@ -430,9 +438,10 @@ function synText(st) {
 function setSynPill(st) {
   S.syn = st || S.syn; drawSetNav();
   const pill = $('#synPill'); if (!pill) return;
-  pill.hidden = !(S.state?.logged_in && st && !st.ok);
-  pill.innerHTML = `<span class="l">⚠ ${esc(t('Synology-inloggning'))}</span><span class="s">⚠ ${esc(t('Fel'))}</span>`;
-  pill.title = synText(st);
+  const cert = !!st?.certificates?.length;
+  pill.hidden = !(S.state?.logged_in && st && (!st.ok || cert));
+  pill.innerHTML = `<span class="l">⚠ ${esc(cert ? t('Nytt certifikat') : t('Synology-inloggning'))}</span><span class="s">⚠ ${esc(t('Fel'))}</span>`;
+  pill.title = cert ? t('En server visar ett annat certifikat än det som är sparat') : synText(st);
 }
 async function pollSynology() {
   clearTimeout(synTimer);
@@ -453,11 +462,14 @@ function openViewer(src) {
   $('#viewerImg').src = src; $('#viewer').showModal();
   try { history.pushState({ ...here(), viewer: true }, ''); } catch (e) { /* */ }
 }
+/* helskärm utan systemets eget läge (t.ex. iPhone): Tillbaka stänger lagret och lämnar inte sidan */
+S.layer = null;
 let viewerBack = false;
 $('#viewer').addEventListener('close', () => { if (history.state?.viewer) { viewerBack = true; history.back(); } });
 $('#askPwNo').addEventListener('click', () => $('#askPw').close());
 window.addEventListener('popstate', e => {
   if (viewerBack) { viewerBack = false; return; }
+  if (S.layer) { const close = S.layer; S.layer = null; close(true); return; }
   if ($('#viewer').open) { $('#viewer').close(); return; }
   if ($('#askPw').open) { $('#askPw').close(); remember(); return; }
   const h = e.state; if (!h || !S.state?.logged_in) return;
@@ -561,12 +573,13 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-lang]');
   if (!b || b.dataset.lang === S.lang) return;
   try { localStorage.setItem('synoargus.lang', b.dataset.lang); } catch (err) { /* */ }
-  // före installationen följer även SynoArgus språk (larmtexter) med; efter inloggning ändras det under Inställningar
-  if (!S.state.setup_done) { try { await api('/api/language', { method: 'POST', body: { language: b.dataset.lang } }); } catch (err) { /* */ } }
+  // språket för larmtexter följer med när installationen skickas; efter inloggning ändras det under Inställningar
   location.reload();
 });
 
 /* ---------------------------------------------------------------- installation */
+function openLayer(close) { history.pushState({ ...here(), layer: true }, ''); S.layer = close; }
+function closeLayer() { if (!S.layer) return; S.layer = null; if (history.state?.layer) { viewerBack = true; history.back(); } }
 function renderSetup() {
   if (!S.state.setup_allowed) {
     main.innerHTML = `<div class="panel auth">${langSwitch()}<h2>${t('Installation')}</h2><p>${t('SynoArgus är inte installerat ännu. Öppna sidan från hemnätet för att göra installationen.')}</p></div>`;
@@ -579,6 +592,7 @@ function renderSetup() {
     <p class="muted small">${t('Anslut till Surveillance Station. Använd ett eget konto för SynoArgus utan tvåstegsverifiering, med behörighet till Surveillance Station.')}</p>
     ${httpWarning()}
     <form id="setupForm" class="grid" style="grid-template-columns:1fr">
+      <label class="f">${t('Engångskod från loggen')}<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH" required><span class="hint">${t('Koden visar att det är du som installerar. Den står i DSM: Container Manager > Container > synoargus > Logg.')}</span></label>
       <label class="f">${t('NAS-adress')}<input name="url" placeholder="http://192.168.1.10:5000" required></label>
       <label class="f">${t('Användare för Surveillance Station')}<input name="user" autocomplete="off" required></label>
       <label class="f">${t('Lösenord')}<input name="password" type="password" autocomplete="new-password" required></label>
@@ -605,7 +619,7 @@ function renderSetup() {
     btn.disabled = true; $('#setupMsg').textContent = t('Ansluter…'); $('#setupMsg').className = 'small muted';
     let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (err) { /* */ }
     try {
-      const r = await api('/api/setup', { method: 'POST', body: {
+      const r = await api('/api/setup', { method: 'POST', body: { code: f.get('code'),
         synology: { url: f.get('url'), user: f.get('user'), password: f.get('password'), verify_tls: !!f.get('verify_tls') },
         login_user: f.get('login_user'), login_password: f.get('login_password'), login_otp: f.get('login_otp'), timezone: tz, language: S.lang } });
       toast(t('Klart! {n} kameror hittades.', { n: r.cameras }));
@@ -618,7 +632,7 @@ function renderSetup() {
 /* ---------------------------------------------------------------- inloggning */
 function renderLogin() {
   const p = new URLSearchParams(location.search);
-  const fel = { sso: t('SSO-inloggningen misslyckades.'), behorighet: t('Kontot har inte behörighet till SynoArgus.') }[p.get('fel')] || (p.get('fel') ? t('Inloggningen misslyckades.') : '');
+  const fel = { sso: t('SSO-inloggningen misslyckades.'), behorighet: t('Kontot har inte behörighet till SynoArgus.'), forsok: t('För många försök, vänta 5 minuter') }[p.get('fel')] || (p.get('fel') ? t('Inloggningen misslyckades.') : '');
   main.innerHTML = `
   <div class="panel auth">
     ${langSwitch()}
@@ -666,12 +680,22 @@ async function renderEvents() {
   </div>
   <div id="evList" class="events"></div>
   <p class="center"><button class="btn" id="evMore" hidden>${t('Visa fler')}</button></p>`;
-  let last = 0;
+  let last = 0, run = 0;
+  const list = $('#evList');
   const load = async (reset) => {
-    if (reset) { last = 0; $('#evList').innerHTML = ''; }
+    const mine = reset ? ++run : run;
+    if (reset) { last = 0; list.innerHTML = ''; $('#evMore').hidden = true; }
     const q = new URLSearchParams({ camera: $('#evCam').value, alarms: $('#evAll').checked ? 0 : 1, limit: 40 });
     if (last) q.set('before', last);
-    const { events } = await api('/api/events?' + q);
+    let events;
+    try { events = (await api('/api/events?' + q)).events; } catch (e) {
+      if (!list.isConnected) return;
+      toast(e.message, true);
+      if (reset && !list.children.length) list.innerHTML = `<p class="err">${esc(t('Händelserna kunde inte hämtas: {e}', { e: e.message }))}</p><p><button type="button" class="btn" id="evRetry">${t('Försök igen')}</button></p>`;
+      if ($('#evRetry')) $('#evRetry').onclick = () => load(true);
+      return;
+    }
+    if (!list.isConnected || mine !== run) return;          // sidan eller filtret byttes under tiden
     if (reset && !events.length) $('#evList').innerHTML = `<p class="muted">${t('Inga händelser ännu. När Surveillance Station larmar och AI:n hittar något hamnar det här.')}</p>`;
     $('#evList').insertAdjacentHTML('beforeend', events.map(ev => `
       <div class="ev">
@@ -691,7 +715,7 @@ async function renderEvents() {
   $('#evList').addEventListener('click', e => {
     if (e.target.tagName === 'IMG') openViewer(e.target.src);
   });
-  try { await load(true); } catch (e) { toast(e.message, true); }
+  await load(true);
 }
 
 /* ---------------------------------------------------------------- kameror */
@@ -923,7 +947,7 @@ function renderCamEditor(cam) {
 
   // ---- livebild
   let live = null;
-  const stopLive = () => { if (live) { live.running = false; live = null; } $('#liveBox') && ($('#liveBox').hidden = true); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+  const stopLive = () => { if ($('#liveBox')?.classList.contains('fake-full')) { $('#liveBox').classList.remove('fake-full'); closeLayer(); } if (live) { live.running = false; live = null; } $('#liveBox') && ($('#liveBox').hidden = true); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
   $('#liveBtn').onclick = () => {
     if (live) return stopLive();
     const box = $('#liveBox'), limg = $('#liveImg'); box.hidden = false;
@@ -951,7 +975,10 @@ function renderCamEditor(cam) {
   $('#liveFull').onclick = () => {
     const box = $('#liveBox');
     if (document.fullscreenElement) return document.exitFullscreen();
-    (box.requestFullscreen || box.webkitRequestFullscreen || (() => box.classList.toggle('fake-full'))).call(box);
+    if (box.classList.contains('fake-full')) return history.back();
+    const full = box.requestFullscreen || box.webkitRequestFullscreen;
+    if (full) return full.call(box);
+    box.classList.add('fake-full'); openLayer(() => box.classList.remove('fake-full'));
   };
 
   // ---- action rule i Surveillance Station
@@ -1021,7 +1048,7 @@ function renderCamEditor(cam) {
     });
     $('#mdReload').onclick = loadMd;
     $('#mdSave').onclick = async () => {
-      try { const r = await api(`/api/cameras/${enc}/motion`, { method: 'PUT', body: { sensitivity: md.s, threshold: md.th } }); md.s = r.sensitivity ?? md.s; md.th = r.threshold ?? md.th; drawMd(); toast(t('Sparat i Surveillance Station')); }
+      try { const r = await api(`/api/cameras/${enc}/motion`, { method: 'PUT', body: { sensitivity: md.s, threshold: md.th } }); if (Number.isFinite(r.sensitivity)) md.s = r.sensitivity; if (Number.isFinite(r.threshold)) md.th = r.threshold; drawMd(); toast(t('Sparat i Surveillance Station')); }
       catch (e) { toast(e.message, true); }
     };
   };
@@ -1029,8 +1056,8 @@ function renderCamEditor(cam) {
     $('#mdValues').className = 'muted small'; $('#mdValues').textContent = t('Hämtar värden…');
     try {
       const r = await api(`/api/cameras/${enc}/motion`);
-      if (!r.supported || r.ss_cap === false || typeof r.sensitivity !== 'number') return drawMd(`<span class="muted">${t('Surveillance Station gav inga värden för den här kameran. Rörelsedetekteringen sköts kanske av kameran själv (välj "By Surveillance Station" i kamerans inställningar).')}</span>`);
-      md.s = r.sensitivity; md.th = r.threshold; md.min = r.min ?? 1; md.max = r.max ?? 99; drawMd();
+      if (!r.supported || r.ss_cap === false || typeof r.sensitivity !== 'number' || typeof r.threshold !== 'number') return drawMd(`<span class="muted">${t('Surveillance Station gav inga värden för den här kameran. Rörelsedetekteringen sköts kanske av kameran själv (välj "By Surveillance Station" i kamerans inställningar).')}</span>`);
+      md.s = r.sensitivity; md.th = r.threshold; md.min = Number(r.min ?? 1); md.max = Number(r.max ?? 99); drawMd();
     } catch (e) { drawMd(`<span class="err">${esc(t('Kunde inte läsa värdena: {e}', { e: e.message }))}</span>`); info.md = { bad: t('Kunde inte läsas') }; drawMenu(); }
   };
   loadMd();

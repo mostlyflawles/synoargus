@@ -52,8 +52,11 @@ for f in ("/manifest.webmanifest", "/sw.js"): assert c.get(f).status_code == 200
 st = c.get("/api/state").json(); assert st["setup_allowed"] and st["https"] is False and st["config_error"] is False
 
 # ---- setup: refused from another page, then works
+assert c.post("/api/language", json={"language": "en"}).status_code in (401, 409)
 body = {"synology": {"url": NAS, "user": "svc", "password": "ok"}, "login_user": "mittkonto", "login_password": "ok", "timezone": "UTC"}
 for h in ({"Origin": "http://evil.example"}, {"Sec-Fetch-Site": "same-site"}, {"Origin": "null"}): assert c.post("/api/setup", json=body, headers=h).status_code == 403
+r = c.post("/api/setup", json={**body, "code": "AAAA-AAAA"}); assert r.status_code == 403 and main.setup_code() not in r.text
+body["code"] = main.setup_code().lower().replace("-", " ")
 r = c.post("/api/setup", json=body, headers={"Origin": U}); assert r.status_code == 200 and r.json()["cameras"] == 1, r.text
 assert "httponly" in r.headers["set-cookie"].lower() and "samesite=lax" in r.headers["set-cookie"].lower()
 assert c.post("/api/setup", json=body).status_code == 409

@@ -114,6 +114,8 @@ class Dispatcher:
     # ---------------------------------------------------------------- på begäran
     def find_notifier(self, key):
         key = (key or "").strip()
+        if not key:
+            return None
         lst = self.cfg.get("notifiers") or []
         for n in lst:
             if n["id"] == key:
@@ -125,14 +127,24 @@ class Dispatcher:
         ids = [e for (e, nid) in self.pending if nid == notifier_id]
         return max(ids) if ids else None
 
-    async def request(self, notifier, event_id=None, text=None, reason=None):
-        """Skickar notifier för händelsen event_id (eller den senaste som väntar på den / senaste larmet)."""
+    def _covers(self, notifier, row):
+        """Gäller notifieringen händelsen? Den som väntar gör det, annars avgör kameror och typer."""
+        if (row["id"], notifier["id"]) in self.pending:
+            return True
+        n = notifier if row["types"] else {**notifier, "types": []}         # bevakningens händelser har inga typer
+        return notifiers.applies({**n, "modes": []}, row["camera"], (row.get("meta") or {}).get("types", row["types"]))
+
+    async def request(self, notifier, event_id=None, text=None, reason=None, checked=False):
+        """Skickar notifier för händelsen event_id (eller den senaste som väntar på den / senaste larmet).
+        checked: anropet kommer utifrån. Då gäller notifieringens val av kameror och typer."""
         if event_id is None:
             event_id = self.latest_pending(notifier["id"])
         if event_id is None:
-            ev = storage.list_events(1, only_alarms=True)
+            ev = [e for e in storage.list_events(50, only_alarms=True) if not checked or self._covers(notifier, e)]
             event_id = ev[0]["id"] if ev else None
         row = storage.get_event(event_id) if event_id is not None else None
+        if row and checked and not self._covers(notifier, row):
+            raise LookupError("event")
         if not row or time.time() - row["ts"] > PENDING_MAX_AGE:      # gamla händelser skickas inte om
             raise LookupError("event")
         event, jpeg = self._rebuild(row)

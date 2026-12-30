@@ -51,9 +51,13 @@ def client():
 
 def mask(text):
     """Tar bort användarnamn och lösenord ur adresser (rtsp://user:pass@host -> rtsp://***@host)."""
-    # till sista @ i adressen: ett lösenord kan innehålla både / och @
-    text = re.sub(r"(\w+://)[^\s\"'<>\\]*@", r"\1***@", str(text or ""))
-    text = re.sub(r"([?&](?:password|passwd|pwd|pass|psw|user|username|usr|token|key|auth|_sid)=)[^&\s\"'<>\\]+",
+    def address(m):
+        # till sista @ i adressen: ett lösenord kan innehålla både / och @
+        word = m.group(0)
+        i, last = word.find("://"), word.rfind("@")
+        return f"{word[:i]}://***{word[last:]}" if 0 < i < last else word
+    text = re.sub(r"[^\s\"'<>\\]+", address, str(text or ""))        # ett ord i taget: tiden växer inte med längden
+    text = re.sub(r"([?&/_;](?:password|passwd|pwd|pass|psw|user|username|usr|token|key|auth|_sid)=)[^&\s\"'<>\\]+",
                   r"\1***", text, flags=re.I)
     return re.sub(r'(StmKey=(?:\\?"|%22)?)[0-9A-Za-z]+', r"\1***", text)       # Surveillance Stations strömnyckel
 
@@ -175,7 +179,11 @@ class Streams:
             if not url:
                 p = paths.get(cam.get("ss_id")) or {}
                 url, source = p.get("rtspPath") or "", "ss"
+                if not isinstance(url, str) or len(url) > 1000:
+                    log.warning("Strömadressen för %s från Surveillance Station används inte: för lång", cam["name"])
+                    url = ""
                 url = _with_credentials(url, syn.get("user"), syn.get("password"))
+            url = net.encode_stream(url)
             if url and not await asyncio.to_thread(net.stream_ok, url):
                 log.warning("Strömadressen för %s används inte: %s", cam["name"], mask(url)[:200])
                 url = ""

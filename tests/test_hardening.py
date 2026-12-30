@@ -62,7 +62,9 @@ assert config.get() == before and set(p["missing"]) == {"Surveillance Station", 
 assert p["nas"] == {"from": "https://nas.local:5001", "to": "https://evil.example"} and p["cameras"]["remove"] == ["Hall"] and "synology" in p["sections"], p
 assert [x["to"] for x in p["notifiers"]["change"]] == ["evil"] and not p["token"]
 same = run(main.import_settings(R, exp, preview=1)); assert not same["missing"] and not same["sections"] and not any(same["cameras"].values()), same
-r = run(main.import_settings(R, evil)); assert set(r["missing"]) == set(p["missing"])
+assert p["confirm"] == "svc"; fails(main.import_settings(R, evil), 428); fails(main.import_settings(R, {**evil, "_confirm": "gissning"}), 428)
+assert config.get() == before
+r = run(main.import_settings(R, {**evil, "_confirm": "NASLOSEN"})); assert set(r["missing"]) == set(p["missing"])
 assert "NASLOSEN" not in json.dumps(config.get()) and "HEMLIG2" not in json.dumps(config.get()) and "SSOHEMLIG" not in json.dumps(config.get())
 assert get("hub1")["token"] == "HEMLIG1"                  # unchanged address: kept
 config.update(lambda d: (d.clear(), d.update(before)))
@@ -118,7 +120,7 @@ assert finish(tok(username="mittkonto", sub="1")) == "mittkonto"
 assert finish(tok(sub="1", name="mittkonto", email="mittkonto", preferred_username="mittkonto"), {"sub": "1", "name": "mittkonto"}) == "1"      # a name the user can edit
 assert finish(tok(sub="1"), {"sub": "2", "username": "mittkonto"}) == "1" and finish(tok(sub="1"), {"sub": "1", "username": "mittkonto"}) == "mittkonto"
 assert auth.sso_verify_tls(config) is False
-config.update(lambda d: d["auth"]["sso"].update(enabled=False)); run(main.put_settings(R, {"auth": {"sso": {"enabled": True}}}))
+config.update(lambda d: d["auth"]["sso"].update(enabled=False)); run(main.put_settings(R, {"auth": {"sso": {"enabled": True}}, "confirm": "NASLOSEN"}))
 assert auth.sso_verify_tls(config) is True                 # newly turned on: the certificate is checked
 print("D SSO OK")
 
@@ -191,11 +193,20 @@ t = notifiers.scrub("Fel för https://user:pw@hub.example/hook/NYCKEL?x=1 med HE
 assert "NYCKEL" not in t and "HEMLIG1" not in t and "pw" not in t and "hub.example" in t, t
 assert "u:p" not in main.safe_error(RuntimeError("rtsp://u:p@cam/1 failed"))
 CAP = {}
-import paho.mqtt.publish as pub
-pub.single = lambda topic, **k: CAP.update(k)
+import paho.mqtt.client as pmc
+class FakeMqtt:
+    def __init__(self, *a, **k): CAP["tls"] = None
+    def username_pw_set(self, *a): pass
+    def tls_set_context(self, ctx): CAP["tls"] = ctx
+    def connect(self, *a, **k): pass
+    def publish(self, *a, **k): self.on_publish(self, None, 1, None, None)
+    def loop(self, t): self.on_connect(self, None, None, types.SimpleNamespace(is_failure=False), None); return 0
+    def disconnect(self): pass
+_real_mqtt, pmc.Client = pmc.Client, FakeMqtt
 notifiers._mqtt_publish({**mq, "tls": True}, "t", "x"); assert CAP["tls"].check_hostname and CAP["tls"].verify_mode == 2
 notifiers._mqtt_publish({**mq, "tls": True, "verify_tls": False}, "t", "x"); assert not CAP["tls"].check_hostname
 notifiers._mqtt_publish(mq, "t", "x"); assert CAP["tls"] is None
+pmc.Client = _real_mqtt
 def png(w, h):
     b = io.BytesIO(); Image.new("L", (w, h)).save(b, "PNG"); return b.getvalue()
 assert images.open_image(png(640, 480)).size == (640, 480)

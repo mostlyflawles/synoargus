@@ -148,6 +148,16 @@ EN = {
     "Bevakningen får ingen ny bild från kameran": "The watch gets no new image from the camera",
     "Bevakningen får bilder från kameran igen": "The watch gets images from the camera again",
     "omstart": "restart",
+    "hände {t}": "happened at {t}",
+    "Inget svar inom {s} s": "No answer within {s} s",
+    "Skriv lösenordet som är sparat för {u} i Surveillance Station för att bekräfta ändringen.":
+        "Enter the password that is saved for {u} in Surveillance Station to confirm the change.",
+    "Fel lösenord. Skriv det som är sparat för {u} i Surveillance Station.":
+        "Wrong password. Enter the one that is saved for {u} in Surveillance Station.",
+    "NAS:en godtog inte det nya lösenordet: {e} Vill du spara det ändå, skriv det gamla lösenordet för {u}.":
+        "The NAS did not accept the new password: {e} To save it anyway, enter the old password for {u}.",
+    "Surveillance Station slog inte på regeln. Slå på den i Action Rules i Surveillance Station.":
+        "Surveillance Station did not turn the rule on. Turn it on under Action Rules in Surveillance Station.",
 }
 
 

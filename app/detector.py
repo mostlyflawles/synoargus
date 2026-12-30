@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image
 
 log = logging.getLogger("synoargus.detector")
+os.environ.setdefault("OPENVINO_TELEMETRY_OPTOUT", "1")       # OpenVINO skickar annars statistik till Google
 
 COCO = [
     "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat",

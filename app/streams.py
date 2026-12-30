@@ -1,6 +1,7 @@
 """Livevideo för Översikt via go2rtc (MIT, https://github.com/AlexxIT/go2rtc).
 
-go2rtc körs som en separat process i containern och lyssnar bara på 127.0.0.1. Den hämtar kamerornas ström
+go2rtc körs som en separat process i containern. Den har ingen nätverksport: SynoArgus pratar med den genom en
+socket-fil som bara SynoArgus kan läsa, så att ingen adress (webhook, NAS, video) kan leda till den. Den hämtar kamerornas ström
 från Surveillance Station (RTSP) och gör om den till fMP4 som webbläsaren spelar med Media Source Extensions.
 Webbläsaren pratar aldrig med go2rtc direkt: SynoArgus släpper bara igenom inloggade användare (se main.live_ws).
 
@@ -20,13 +21,16 @@ from . import net
 
 log = logging.getLogger("synoargus.streams")
 
-API = "http://127.0.0.1:1984"
-WS = "ws://127.0.0.1:1984"
+API = "http://go2rtc"            # värdnamnet används inte: anropen går genom socket-filen
+WS = "ws://go2rtc"
+RUN_DIR = tempfile.mkdtemp(prefix="synoargus-go2rtc-")      # läsbar bara för SynoArgus
+SOCKET = os.path.join(RUN_DIR, "api.sock")
 REFRESH_S = 600                  # läs om strömadresserna från Surveillance Station så här ofta
 # Ingen kommentar och inget tomt "streams: {}": go2rtc sparar strömmar som läggs till via API:t i den här filen,
 # och dess enkla YAML-uppdatering klarar inte de formerna ("yaml: line 1: did not find expected key").
 CONFIG = """api:
-  listen: "127.0.0.1:1984"
+  listen: ""
+  unix_listen: "%s"
   origin: ""
 rtsp:
   listen: ""
@@ -39,6 +43,10 @@ rtmp:
 log:
   level: warn
 """
+
+
+def client():
+    return httpx.AsyncClient(timeout=5, transport=httpx.AsyncHTTPTransport(uds=SOCKET))
 
 
 def mask(text):
@@ -95,9 +103,9 @@ class Streams:
         self._task = asyncio.create_task(self._supervise())
 
     async def _supervise(self):
-        path = os.path.join(tempfile.gettempdir(), "synoargus-go2rtc.yaml")
+        path = os.path.join(RUN_DIR, "go2rtc.yaml")
         with open(path, "w") as f:
-            f.write(CONFIG)
+            f.write(CONFIG % SOCKET)
         delay = 2
         while True:
             try:
@@ -128,10 +136,12 @@ class Streams:
             self._task.cancel()
         if self.proc and self.proc.returncode is None:
             self.proc.terminate()
+        shutil.rmtree(RUN_DIR, ignore_errors=True)
 
     # ---------------------------------------------------------------- strömmar
     def refresh_soon(self):
         self._refreshed = 0
+
     async def ensure(self, force=False):
         """Ser till att varje kamera finns som ström i go2rtc. Returnerar {kameranamn: strömnamn}."""
         cams = self.cfg.get("cameras") or {}
@@ -172,7 +182,7 @@ class Streams:
             if url:
                 wanted[stream_name(cam)] = {"camera": cam["name"], "url": url, "from": source}
         errors = []
-        async with httpx.AsyncClient(timeout=5) as c:
+        async with client() as c:
             for name, s in wanted.items():
                 old = self.sources.get(name, {})
                 if old.get("url") == s["url"] and not old.get("error"):

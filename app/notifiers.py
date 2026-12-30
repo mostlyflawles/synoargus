@@ -4,7 +4,10 @@ import base64
 import json
 import logging
 import re
+import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import quote
 
@@ -12,6 +15,8 @@ import httpx
 
 from . import net
 from .config import type_name
+from .i18n import tr
+from .validate import TOPIC_RE
 
 log = logging.getLogger("synoargus.notify")
 
@@ -19,14 +24,68 @@ KINDS = ("pushbullet", "webhook", "mqtt", "email", "telegram", "ntfy")
 SECRET_FIELDS = ("api_key", "password", "token", "bot_token")
 
 
+SEND_S = 45                     # så länge får en notifiering ta, allt inräknat
+THREAD_S = 40                   # MQTT och e-post, som körs i egna trådar, bryts strax innan
+MAX_REPLY = 64 * 1024           # så mycket av ett svar läses; resten behövs inte
+# Egna trådar: en trög e-postserver ska inte ta de trådar som AI:n och inställningarna använder
+POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="notify")
+
+
+class Final(str):
+    """Felmeddelande för ett fel som inte går över av sig självt (fel nyckel, fel adress): inget nytt försök."""
+
+
+class HttpError(Exception):
+    def __init__(self, status, text, prefix="HTTP"):
+        self.status = status
+        super().__init__(f"{prefix} {status}: {text}")
+
+
+def _final(e):
+    if isinstance(e, HttpError):
+        return 300 <= e.status < 500 and e.status not in (408, 425, 429)
+    if type(e).__name__ in ("SMTPAuthenticationError", "SMTPRecipientsRefused", "MqttRefused"):
+        return True
+    return isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError)
+
+
+class Reply:
+    def __init__(self, status, body):
+        self.status_code, self.body = status, body
+
+    @property
+    def text(self):
+        return self.body.decode("utf-8", "replace")
+
+    def json(self):
+        return json.loads(self.body)
+
+    def check(self):
+        if not 200 <= self.status_code < 300:
+            raise HttpError(self.status_code, self.text)
+        return self
+
+
+async def _call(c, method, url, headers=None, **kw):
+    """Ett anrop där bara början av svaret läses, så att en annan server inte kan fylla minnet."""
+    body = b""
+    async with c.stream(method, url, headers={**(headers or {}), "Accept-Encoding": "identity"}, **kw) as r:
+        async for part in r.aiter_raw(8192):
+            body += part
+            if len(body) >= MAX_REPLY:
+                break
+        return Reply(r.status_code, body[:MAX_REPLY])
+
+
 def scrub(text, n):
     """Felmeddelanden visas och sparas: adressens väg och frågor, lösenord och nycklar tas bort."""
-    text = str(text or "")
+    text = str(text or "")[:20000]
     for k in SECRET_FIELDS + ("topic",):
         v = str(n.get(k) or "")
         if len(v) >= 4:
             text = text.replace(v, "***").replace(quote(v, safe=""), "***")
-    return re.sub(r"\b([a-z][a-z0-9+]*://)(?:[^/\s@]*@)?([^/\s?#'\"]+)[^\s'\"]*", r"\1\2/…", text)[:300]
+    return re.sub(r"\b([a-z][a-z0-9+]*://)(?:[^/\s@]*@)?([^/\s?#'\"]+)[^\s'\"]*", r"\1\2/…", text[:2000])[:300]
+
 
 PLACEHOLDER_RE = re.compile(r"%([A-Za-zÅÄÖåäö_]+)%")
 
@@ -143,19 +202,17 @@ async def send_pushbullet(n, event, jpeg):
             push["device_iden"] = n["device_iden"]
         if n.get("send_image", True) and jpeg:
             fname = f"synoargus_{event['camera']}.jpg".replace(" ", "_")
-            r = await c.post("https://api.pushbullet.com/v2/upload-request", headers=headers,
-                             json={"file_name": fname, "file_type": "image/jpeg"})
-            r.raise_for_status()
-            up = r.json()
-            r = await c.post(up["upload_url"], data=up.get("data") or {},
-                             files={"file": (fname, jpeg, "image/jpeg")})
-            r.raise_for_status()
+            r = await _call(c, "POST", "https://api.pushbullet.com/v2/upload-request", headers=headers,
+                            json={"file_name": fname, "file_type": "image/jpeg"})
+            up = r.check().json()
+            r = await _call(c, "POST", up["upload_url"], data=up.get("data") or {},
+                            files={"file": (fname, jpeg, "image/jpeg")})
+            r.check()
             push.update({"type": "file", "file_name": fname, "file_type": "image/jpeg",
                          "file_url": up["file_url"]})
         else:
             push["type"] = "note"
-        r = await c.post("https://api.pushbullet.com/v2/pushes", headers=headers, json=push)
-        r.raise_for_status()
+        (await _call(c, "POST", "https://api.pushbullet.com/v2/pushes", headers=headers, json=push)).check()
 
 
 async def send_webhook(n, event, jpeg):
@@ -174,21 +231,28 @@ async def send_webhook(n, event, jpeg):
         if method == "GET":
             params = None if templated else {"camera": payload["camera"], "types": ",".join(payload["types"]),
                                              "message": payload["message"]}
-            r = await c.get(url, params=params, headers=headers, auth=auth)
+            r = await _call(c, "GET", url, params=params, headers=headers, auth=auth)
         elif n.get("send_image") and jpeg and method in ("POST", "PUT", "PATCH"):
-            r = await c.request(method, url, headers=headers, auth=auth,
-                                data={"payload": json.dumps(payload, ensure_ascii=False)},
-                                files={"image": ("capture.jpg", jpeg, "image/jpeg")})
+            r = await _call(c, method, url, headers=headers, auth=auth,
+                            data={"payload": json.dumps(payload, ensure_ascii=False)},
+                            files={"image": ("capture.jpg", jpeg, "image/jpeg")})
         else:
-            r = await c.request(method, url, headers=headers, auth=auth, json=payload)
-        r.raise_for_status()
+            r = await _call(c, method, url, headers=headers, auth=auth, json=payload)
+        r.check()
+
+
+async def _in_thread(fn, *args):
+    return await asyncio.get_running_loop().run_in_executor(POOL, fn, *args)
+
+
+class MqttRefused(Exception):
+    """Servern nekade: fel användarnamn, lösenord eller behörighet."""
 
 
 def _mqtt_publish(n, topic, payload):
-    import paho.mqtt.publish as publish
-    auth = None
-    if n.get("username"):
-        auth = {"username": n["username"], "password": n.get("password") or None}
+    """Skickar ett meddelande och väntar tills servern har det, men aldrig längre än THREAD_S."""
+    import paho.mqtt.client as mqtt
+    end = time.monotonic() + THREAD_S
     tls = None
     if n.get("tls"):
         import ssl
@@ -196,9 +260,37 @@ def _mqtt_publish(n, topic, payload):
         if not n.get("verify_tls", True):       # egen server med eget certifikat
             tls.check_hostname = False
             tls.verify_mode = ssl.CERT_NONE
-    publish.single(topic, payload=payload, qos=int(n.get("qos", 0)), retain=bool(n.get("retain")),
-                   hostname=n["host"], port=int(n.get("port") or (8883 if tls else 1883)), auth=auth, tls=tls,
-                   client_id=f"synoargus-{uuid.uuid4().hex[:6]}", keepalive=30)
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"synoargus-{uuid.uuid4().hex[:6]}")
+    if n.get("username"):
+        c.username_pw_set(n["username"], n.get("password") or None)
+    if tls:
+        c.tls_set_context(tls)
+    c.connect_timeout = 10
+    state = {"sent": False, "refused": None}
+
+    def on_connect(client, _data, _flags, reason, _props):
+        if reason.is_failure:
+            state["refused"], state["login"] = str(reason), reason.value in (134, 135)
+        else:
+            client.publish(topic, payload, qos=int(n.get("qos", 0)), retain=bool(n.get("retain")))
+
+    def on_publish(*_):
+        state["sent"] = True
+    c.on_connect, c.on_publish = on_connect, on_publish
+    c.connect(n["host"], int(n.get("port") or (8883 if tls else 1883)), keepalive=30)
+    try:
+        while not state["sent"] and not state["refused"]:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(tr("Inget svar inom {s} s", s=THREAD_S))
+            rc = c.loop(min(1.0, left))
+            if rc != mqtt.MQTT_ERR_SUCCESS and not state["sent"] and not state["refused"]:
+                raise ConnectionError(mqtt.error_string(rc))
+    finally:
+        c.disconnect()
+        c.loop(0.1)
+    if state["refused"]:
+        raise (MqttRefused if state["login"] else ConnectionError)(state["refused"])
 
 
 async def send_mqtt(n, event, jpeg):
@@ -208,8 +300,7 @@ async def send_mqtt(n, event, jpeg):
     base = (n.get("base_topic") or "synoargus").strip("/")
     cam = event["camera"].replace("/", "_").replace("+", "_").replace("#", "_")
     topic = f"{base}/{cam}/notification"
-    await asyncio.wait_for(asyncio.to_thread(
-        _mqtt_publish, n, topic, json.dumps(payload, ensure_ascii=False)), timeout=20)
+    await _in_thread(_mqtt_publish, n, topic, json.dumps(payload, ensure_ascii=False))
 
 
 def _send_email(n, subject, body, jpeg):
@@ -229,22 +320,40 @@ def _send_email(n, subject, body, jpeg):
     sec = n.get("security") or "starttls"
     port = int(n.get("port") or (465 if sec == "ssl" else 587))
     ctx = ssl.create_default_context()
-    if sec == "ssl":
-        server = smtplib.SMTP_SSL(n["host"], port, context=ctx, timeout=20)
-    else:
-        server = smtplib.SMTP(n["host"], port, timeout=20)
-    with server:
+    server = smtplib.SMTP_SSL(context=ctx, timeout=15) if sec == "ssl" else smtplib.SMTP(timeout=15)
+    server._host = n["host"]        # namnet som certifikatet kontrolleras mot; sätts annars bara när SMTP() ansluter själv
+    done = threading.Event()
+
+    def deadline():                 # timeout gäller varje läsning för sig: en server som svarar droppvis bryts här
+        if not done.wait(THREAD_S):
+            while not done.wait(0.5):
+                try:
+                    server.sock.shutdown(2)
+                except (OSError, AttributeError):
+                    pass
+    threading.Thread(target=deadline, daemon=True).start()
+    try:
+        code, text = server.connect(n["host"], port)
+        if code != 220:
+            raise ConnectionError(f"SMTP {code}: {text!r}")
         if sec == "starttls":
             server.starttls(context=ctx)
         if n.get("username"):
             server.login(n["username"], n.get("password") or "")
         server.send_message(msg)
+        try:
+            server.quit()
+        except (OSError, smtplib.SMTPException):
+            pass                    # meddelandet är redan mottaget
+    finally:
+        done.set()
+        server.close()
 
 
 async def send_email(n, event, jpeg):
     subject = render(n.get("subject") or "SynoArgus: %kamera%", event)
     body = render(n.get("body") or "%meddelande%\n%datum% %tid%\n%bild%", event).rstrip()
-    await asyncio.wait_for(asyncio.to_thread(_send_email, n, subject, body, jpeg), timeout=40)
+    await _in_thread(_send_email, n, subject, body, jpeg)
 
 
 async def send_telegram(n, event, jpeg):
@@ -253,19 +362,19 @@ async def send_telegram(n, event, jpeg):
     silent = bool(n.get("silent"))
     async with httpx.AsyncClient(timeout=30) as c:
         if n.get("send_image", True) and jpeg:
-            r = await c.post(base + "/sendPhoto",
-                             data={"chat_id": n["chat_id"], "caption": text[:1024],
-                                   "disable_notification": str(silent).lower()},
-                             files={"photo": ("synoargus.jpg", jpeg, "image/jpeg")})
+            r = await _call(c, "POST", base + "/sendPhoto",
+                            data={"chat_id": n["chat_id"], "caption": text[:1024],
+                                  "disable_notification": str(silent).lower()},
+                            files={"photo": ("synoargus.jpg", jpeg, "image/jpeg")})
         else:
-            r = await c.post(base + "/sendMessage", json={"chat_id": n["chat_id"], "text": text[:4096],
-                                                          "disable_notification": silent})
+            r = await _call(c, "POST", base + "/sendMessage",
+                            json={"chat_id": n["chat_id"], "text": text[:4096], "disable_notification": silent})
         if r.status_code >= 400:
             try:
                 desc = r.json().get("description")
             except Exception:
-                desc = r.text[:200]
-            raise RuntimeError(f"Telegram {r.status_code}: {desc}")
+                desc = r.text
+            raise HttpError(r.status_code, desc, "Telegram")
 
 
 def _hdr(value):
@@ -282,6 +391,8 @@ async def send_ntfy(n, event, jpeg):
     topic = (n.get("topic") or "").strip("/")
     if not topic:
         raise ValueError("Inget ämne (topic)")
+    if not TOPIC_RE.match(topic) or not net.plain_base(server):
+        raise ValueError("Ogiltig adress eller ogiltigt ämne / invalid server address or topic")
     await net.check_target(server)
     headers = {}
     auth = None
@@ -301,15 +412,15 @@ async def send_ntfy(n, event, jpeg):
                 headers["Tags"] = _hdr(",".join(tags))
             if event.get("image_url"):
                 headers["Click"] = event["image_url"]
-            r = await c.put(f"{server}/{topic}", content=jpeg, headers=headers, auth=auth)
+            r = await _call(c, "PUT", f"{server}/{topic}", content=jpeg, headers=headers, auth=auth)
         else:
             payload = {"topic": topic, "title": title, "message": body, "priority": prio}
             if tags:
                 payload["tags"] = tags
             if event.get("image_url"):
                 payload["click"] = event["image_url"]
-            r = await c.post(server, json=payload, headers=headers, auth=auth)
-        r.raise_for_status()
+            r = await _call(c, "POST", server, json=payload, headers=headers, auth=auth)
+        r.check()
 
 
 SENDERS = {"pushbullet": send_pushbullet, "webhook": send_webhook, "mqtt": send_mqtt,
@@ -317,14 +428,18 @@ SENDERS = {"pushbullet": send_pushbullet, "webhook": send_webhook, "mqtt": send_
 
 
 async def send(n, event, jpeg):
-    """Skickar till en notifierare. Returnerar (ok, felmeddelande)."""
+    """Skickar till en notifierare. Returnerar (ok, felmeddelande). Är felet Final hjälper det inte att försöka igen."""
     try:
-        await SENDERS[n["type"]](n, event, jpeg)
+        await asyncio.wait_for(SENDERS[n["type"]](n, event, jpeg), SEND_S)
         return True, None
-    except httpx.HTTPStatusError as e:
-        msg = f"HTTP {e.response.status_code}: {e.response.text[:200]}"
+    except HttpError as e:
+        msg, final = str(e), _final(e)
+    except asyncio.TimeoutError as e:
+        msg, final = str(e) or tr("Inget svar inom {s} s", s=SEND_S), False
     except Exception as e:
-        msg = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+        msg, final = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__, _final(e)
     msg = scrub(msg, n)
+    if final:
+        msg = Final(msg)
     log.warning("Notifierare %s (%s) misslyckades: %s", n.get("name") or n["id"], n["type"], msg)
     return False, msg

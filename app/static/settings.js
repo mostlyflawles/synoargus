@@ -136,9 +136,9 @@ const SET_PAGES = {
       const models = S.models.length ? S.models : [{ name: c.detector.model, source: 'builtin' }], cams = Object.keys(c.cameras || {}), d = c.defaults;
       const n = (k, label, extra) => `<label class="f">${t(label)}<input type="number" name="def.${k}" ${extra} value="${d[k]}"></label>`;
       return `<div class="panel"><div class="grid">
-        <label class="f">${t('Modell')}<select name="det.model">${models.map(m => `<option value="${esc(m.name)}" ${c.detector.model === m.name ? 'selected' : ''}>${esc(m.name)} – ${modelHint(m.name)} (${m.source === 'user' ? t('egen') : t('inbyggd')})</option>`).join('')}</select><span class="hint">${t('Jämför modellerna med Utvärdera modeller nedan – under 1 s per bild är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se README.')}</span></label>
+        <label class="f">${t('Modell')}<select name="det.model">${models.map(m => `<option value="${esc(m.name)}" ${c.detector.model === m.name ? 'selected' : ''}>${esc(m.name)} – ${modelHint(m.name)} (${m.source === 'user' ? t('egen') : t('inbyggd')})</option>`).join('')}</select><span class="hint">${t('Jämför modellerna med Utvärdera modeller nedan – under 1 s per bild är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se guiden på GitHub.')}</span></label>
         <label class="f">${t('Beräkning')}<select name="det.device">${[['AUTO', t('Automatiskt (grafikkrets om den finns)')], ['GPU', t('Grafikkrets')], ['CPU', t('Processor')]].map(([v, l]) => `<option value="${v}" ${c.detector.device === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <p class="muted small" id="modelHint" hidden style="grid-column:1/-1;margin:0">⏳ ${t('Laddar modell… (första gången kan ta upp till en minut)')}</p>
+        <p class="muted small" id="modelHint" hidden role="status" style="grid-column:1/-1;margin:0"></p>
       </div></div>
       <div class="panel"><h3>${t('Utvärdera modeller')}</h3>
         <p class="muted small" style="margin-top:0">${t('Tar en bild från kameran och låter varje installerad modell analysera den med kamerans inställningar. Larm och bevakning pausas medan det pågår. Utvärdera gärna under olika ljusförhållanden.')}</p>
@@ -161,11 +161,22 @@ const SET_PAGES = {
       defaults: Object.fromEntries(['threshold', 'min_width', 'min_height', 'cooldown_s', 'delay_s', 'max_snapshots', 'snapshot_interval_ms'].map(k => [k, Number(val('def.' + k))])) }),
     after: form => {                 // byte av AI-modell: tala om att det kan ta tid att spara
       const m = form.elements['det.model'], d = form.elements['det.device'];
-      const hint = () => { $('#modelHint').hidden = m.value === S.cfg.detector.model && d.value === (S.cfg.detector.device || 'AUTO'); };
+      const hint = () => {
+        if (S.saving) return;
+        $('#modelHint').textContent = t('Modellen laddas när du sparar. Första gången kan ta upp till en minut.');
+        $('#modelHint').hidden = m.value === S.cfg.detector.model && d.value === (S.cfg.detector.device || 'AUTO');
+      };
+      SET_PAGES.ai.hint = hint;
       m.addEventListener('change', hint); d.addEventListener('change', hint);
       drawEvaluate();
     },
-    saved: () => { if ($('#modelHint')) $('#modelHint').hidden = true; },
+    saving: b => {                   // modellen laddas innan servern svarar
+      if (!b.detector) return;
+      S.saving = '⏳ ' + t('Laddar modell…');
+      $('#modelHint').textContent = S.saving; $('#modelHint').hidden = false;
+    },
+    // gick modellen inte att ladda är valet ändå sparat
+    failed: async b => { if (b.detector) await loadConfig(); return !!b.detector && S.cfg.detector.model === b.detector.model && (S.cfg.detector.device || 'AUTO') === b.detector.device; },
   },
   storage: {
     title: 'Lagring',
@@ -244,8 +255,8 @@ const SET_PAGES = {
   backup: {
     title: 'Säkerhetskopia',
     html: () => `<div class="panel"><h3>${t('Exportera')}</h3>
-        <label class="check"><input type="checkbox" id="expSecrets" data-nosave checked> ${t('Ta med lösenord och nycklar')}</label>
-        <p class="hint-box under">${t('Filen innehåller då lösenord i klartext. Förvara den säkert.')}</p>
+        <label class="check"><input type="checkbox" id="expSecrets" data-nosave> ${t('Ta med lösenord och nycklar')}</label>
+        <p class="hint-box under">${t('Kryssar du i innehåller filen lösenord i klartext. Förvara den säkert.')}</p>
         <button type="button" class="btn" id="expBtn">${t('Exportera')}</button></div>
       <div class="panel"><h3>${t('Importera')}</h3><p class="muted small" style="margin-top:0">${t('Du får se vad som ändras innan något sparas.')}</p>
         <button type="button" class="btn" id="impBtn">${t('Importera')}…</button><input type="file" id="impFile" data-nosave accept="application/json,.json" hidden>
@@ -265,7 +276,7 @@ const SET_PAGES = {
         if ($('#impYes')) $('#impYes').onclick = async () => {
           $('#impYes').disabled = true;
           try {
-            const r = await api('/api/import', { method: 'POST', body: data });
+            const r = await withPassword(pw => api('/api/import', { method: 'POST', body: { ...data, _confirm: pw } }));
             toast(t('Importerat: {c} kameror, {n} notifieringar', { c: r.cameras, n: r.notifiers }));
             await sleep(800); location.reload();
           } catch (err) { toast(err.message, true); if ($('#impYes')) $('#impYes').disabled = false; }
@@ -332,6 +343,7 @@ function importHtml(p) {
   if (who(p.users.from) !== who(p.users.to)) warn.push(t('Vem som får logga in ändras från {a} till {b}.', { a: who(p.users.from), b: who(p.users.to) }));
   if (p.token) warn.push(t('Nyckeln till webhooks byts. Adresser i andra system slutar fungera.'));
   if (p.missing.length) warn.push(t('Lösenord som måste skrivas in igen efteråt, eftersom adressen är en annan: {n}.', { n: p.missing.join(', ') }));
+  if (p.confirm) warn.push(t('Lösenordet för {u} behövs för att importera filen.', { u: p.confirm }));
   const any = rows.length || warn.length;
   return `<h3 style="margin-top:16px">${t('Det här ändras')}</h3>${any ? `${rows.length ? `<table>${rows.join('')}</table>` : ''}${warn.map(w => `<p class="warnbox">⚠ ${esc(w)}</p>`).join('')}` : `<p class="muted">${t('Filen ändrar ingenting.')}</p>`}
     <div class="row" style="margin-top:12px">${any ? `<button type="button" class="btn danger" id="impYes">${t('Ersätt inställningarna')}</button>` : ''}<button type="button" class="btn" id="impNo">${any ? t('Avbryt') : t('Stäng')}</button></div>`;
@@ -344,17 +356,28 @@ function renderSettings() {
   if (P.after) P.after(form);
   if (!P.body) { form.addEventListener('submit', e => e.preventDefault()); return; }
   const f = form.elements, body = () => P.body(n => f[n].value, n => f[n].checked);
-  let snap = JSON.stringify(body());
-  S.dirty = () => $('#setForm') === form && JSON.stringify(body()) !== snap; S.saveBtn = '#setSave';
+  // jämför det som står i fälten, inte det som skickas: det senare beror på vad som är sparat
+  const vals = () => JSON.stringify([...f].filter(x => x.name).map(x => x.type === 'checkbox' ? x.checked : x.value));
+  let snap = vals();
+  S.dirty = () => $('#setForm') === form && vals() !== snap; S.saveBtn = '#setSave';
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const b = body(), btn = $('#setSave'); btn.disabled = true;
+    const b = body(), sent = vals(), btn = $('#setSave'), here = () => $('#setForm') === form;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    if (P.saving) { P.saving(b); refreshSave(); }
     try {
-      await api('/api/settings', { method: 'PUT', body: b });
-      await loadConfig(); snap = JSON.stringify(body()); toast(t('Sparat'));
-      if (P.saved) P.saved(b);
-      if (S.sub === 'login' && $('#setForm') === form) render();      // SSO-valet och varningen följer det som sparades
-    } catch (err) { toast(err.message, true); }
+      await withPassword(pw => api('/api/settings', { method: 'PUT', body: { ...b, confirm: pw } }));
+      snap = sent;                     // det som ändrades under tiden är fortfarande osparat
+      await loadConfig(); toast(t('Sparat'));
+      if (P.saved && here()) P.saved(b);
+      if (S.sub === 'login' && here() && !isDirty()) render();      // SSO-valet och varningen följer det som sparades
+    } catch (err) {
+      toast(err.message, true);
+      try { if (P.failed && await P.failed(b)) snap = sent; } catch (e2) { /* */ }
+    }
     btn.disabled = false;
+    if (here()) { S.saving = ''; if (P.hint) P.hint(); }
+    refreshSave();
   });
 }

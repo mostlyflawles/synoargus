@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0 (build 25) – 2026-12-30
+**Notifications**
+- **Three new attempts** when a notification cannot be sent: after 15 seconds, 1 minute and 5 minutes, also after a restart. The text says when it happened, and Events shows *trying again 14:32*. A wrong key or address is not tried again.
+- *Send anyway after* works all the way up to 24 hours. With 24 hours the notification used to be dropped instead.
+- A slow e-mail or MQTT server no longer holds up other notifications or the AI: they have their own threads, and every notification has a limit of 45 seconds.
+
+**Settings**
+- Something you change while a page is being saved is no longer lost: it stays marked as unsaved.
+- *Loading model…* is shown while the model loads, by the model choice and next to *Save*, and disappears when it is done.
+- The back button closes an enlarged image and stays on the page.
+- **The warning about Home Mode was wrong and is gone.** Instead SynoArgus says when an Action Rule is **turned off**, with a button that turns it on. A rule with an old address is always shown.
+
+**Security**
+- **Changing the NAS address or who may log in requires the password** of the Surveillance Station account, also for imports.
+- The protection against addresses to SynoArgus' own services is tighter, and go2rtc no longer has a network port. The NAS and SSO addresses are checked too. An address may not contain a user name (`name@`), and one that is too long is refused instead of being cut off.
+- **No usage statistics to Google**: OpenVINO and Ultralytics (in the converter) sent such by default. Turned off.
+- *Include passwords and keys* is not ticked from the start when you export. `/api/export` without `secrets=1` leaves them out.
+- The SSO server must use https, also while SSO is turned off.
+- The browser may only use full screen, sound, picture in picture and copying on SynoArgus' page (`Permissions-Policy`).
+- A setting that cannot be saved is refused and no longer stays half changed until the next restart.
+
+**Tools and guide**
+- `tools/synoargus-container.sh` for DSM's Task Scheduler: removes a container that has kept a temporary name after a build and cannot be stopped, and starts SynoArgus again. See *Troubleshooting* in the guide.
+- The guide describes `IMGSZ`: a model that analyses at 1280 x 1280.
+
 ## 1.2.0 (build 24) – 2026-12-25
 **New settings page**
 - One list in two groups, *Monitoring* and *System*, each row with its state and faults in red. On a phone every part opens as its own page; on a computer the list stays on the left. The browser's back button works between the pages.

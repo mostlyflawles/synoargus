@@ -8,6 +8,7 @@ import logging
 
 import httpx
 
+from . import net
 from .i18n import tr
 
 log = logging.getLogger("synoargus.synology")
@@ -55,12 +56,20 @@ def _client(verify):
     return httpx.AsyncClient(verify=verify, timeout=httpx.Timeout(15.0, connect=5.0))
 
 
+async def _check_url(url):
+    try:
+        await net.check_target(url)
+    except net.Blocked as e:
+        raise SynologyError(0, tr("Kunde inte nå DSM på {url}: {e}", url=url, e=e))
+
+
 async def dsm_login_check(url, verify, user, password, otp=None):
     """Kontrollerar ett DSM-konto (för inloggning i SynoArgus). Loggar ut direkt efteråt.
 
     Prövar först en vanlig DSM-session. Saknar kontot behörighet till DSM (t.ex. ett konto
     som bara får använda Surveillance Station) prövas en Surveillance Station-session.
     """
+    await _check_url(url)
     entry = url.rstrip("/") + "/webapi/entry.cgi"
     last = 100
     async with _client(verify) as c:
@@ -165,6 +174,7 @@ class SurveillanceStation:
         f = self.login_fail
         if f and time.time() < f["next"]:      # vänta: varje misslyckat försök räknas av DSM:s spärr
             raise SynologyError(f["code"], f["error"])
+        await _check_url(url)
         try:
             r = await self._http().post(url + "/webapi/entry.cgi", data={
                 "api": "SYNO.API.Auth", "version": "6", "method": "login",

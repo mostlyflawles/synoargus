@@ -25,6 +25,9 @@ const EN = {
   'Utan event skickas den senaste händelsen som väntar. Med &text=… ersätts texten. Med en reservtid skickas den ändå om ingen har anropat.': 'Without event the latest waiting event is sent. With &text=… the text is replaced. With a fallback time it is sent anyway if nobody has called.',
   'Inga filter: den här notifieringen tar emot alla larm från alla kameror i alla lägen.': 'No filters: this notification receives every alarm from every camera in every mode.',
   'väntar på anrop': 'waiting for a call', 'skickad på begäran': 'sent on request',
+  'försöker igen {t}': 'trying again {t}', 'skickad vid försök {n}': 'sent at attempt {n}',
+  'Bekräfta med lösenord': 'Confirm with password', 'Bekräfta': 'Confirm', 'Inget sparades': 'Nothing was saved',
+  'Lösenordet för {u} behövs för att importera filen.': 'The password for {u} is needed to import the file.',
   'Utvärdera modeller': 'Evaluate models', 'Utvärdera': 'Evaluate', 'Radera': 'Delete',
   'En utvärdering pågår för {cam}.': 'An evaluation is running for {cam}.', 'Avbryter efter den här modellen …': 'Cancelling after this model …',
   'Ingen utvärdering för den här kameran än.': 'No evaluation for this camera yet.', 'Avbruten – {n} av {tot} hann utvärderas.': 'Cancelled – {n} of {tot} were evaluated.', 'Jämför processor och grafikkrets': 'Compare CPU and GPU',
@@ -39,7 +42,7 @@ const EN = {
   'Skulle ha larmat': 'Would have alarmed', 'Skulle inte ha larmat': 'Would not have alarmed', 'Använd den här modellen': 'Use this model',
   'Analyserar med {m} ({n} av {tot}) …': 'Analysing with {m} ({n} of {tot}) …', 'Tar en bild…': 'Taking an image…',
   'Vald – tryck Spara för att börja använda den': 'Selected – press Save to start using it',
-  'Laddar modell… (första gången kan ta upp till en minut)': 'Loading model… (the first time can take up to a minute)',
+  'Modellen laddas när du sparar. Första gången kan ta upp till en minut.': 'The model is loaded when you save. The first time can take up to a minute.', 'Laddar modell…': 'Loading model…',
   'Ytterligare inställningar': 'More settings', 'Fordon': 'Vehicles', 'Djur': 'Animals', 'Väskor och bagage': 'Bags and luggage',
   'Ljud på direkt i helskärm': 'Sound on in full screen', 'Visa rådata för felsökning i Översikt': 'Show raw data for troubleshooting in Overview',
   'Webbläsare kan kräva ett tryck innan ljud spelas.': 'Browsers may require a tap before sound plays.',
@@ -144,7 +147,7 @@ const EN = {
   'Språk och tidszon': 'Language and time zone', 'Tidszon': 'Time zone', 'Används för klockslag i larm och filnamn.': 'Used for times in alarms and file names.',
   'Bildkvalitet': 'Image quality', 'Hög': 'High', 'Balanserad': 'Balanced', 'Låg bandbredd': 'Low bandwidth', 'Motsvarar strömprofilerna i Surveillance Station.': 'Matches the stream profiles in Surveillance Station.',
   'AI': 'AI', 'Modell': 'Model', 'Beräkning': 'Compute', 'Automatiskt (grafikkrets om den finns)': 'Automatic (GPU if available)', 'Grafikkrets': 'GPU', 'Processor': 'CPU',
-  'inbyggd': 'built-in', 'egen': 'own', 'Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se README.': 'Own models (e.g. YOLO26) are added with the converter, see the README.',
+  'inbyggd': 'built-in', 'egen': 'own', 'Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se guiden på GitHub.': 'Own models (e.g. YOLO26) are added with the converter, see the guide on GitHub.',
   'Standardvärden för kameror': 'Camera defaults', 'Säkerhet minst (%)': 'Minimum confidence (%)', 'Tid mellan bilder (ms)': 'Time between snapshots (ms)',
   'Lagring': 'Storage', 'Spara bilder i (dagar)': 'Keep images for (days)', '0 = spara för alltid': '0 = keep forever',
   'Högst (MB)': 'At most (MB)', '0 = ingen gräns. Det som inträffar först gäller – de äldsta händelserna tas bort.': '0 = no limit. Whichever comes first applies – the oldest events are removed.',
@@ -155,7 +158,7 @@ const EN = {
   'Styr kameror (webhook)': 'Control cameras (webhook)', 'Slå på eller av analysen per kamera, t.ex. från Homey. Surveillance Station påverkas inte.': 'Turn analysis on or off per camera, e.g. from Homey. Surveillance Station is not affected.',
   'Slå på': 'Turn on', 'Slå av': 'Turn off', 'Växla': 'Toggle', 'Visa läge': 'Show state', 'Kamera': 'Camera', 'Åtgärd': 'Action',
   'Säkerhetskopia': 'Backup', 'Exportera': 'Export', 'Importera': 'Import', 'Ta med lösenord och nycklar': 'Include passwords and keys',
-  'Filen innehåller då lösenord i klartext. Förvara den säkert.': 'The file will then contain passwords in plain text. Keep it safe.',
+  'Kryssar du i innehåller filen lösenord i klartext. Förvara den säkert.': 'If you tick this the file contains passwords in plain text. Keep it safe.',
   'Importera inställningar? Alla nuvarande inställningar ersätts.': 'Import settings? All current settings will be replaced.', 'Importerat: {c} kameror, {n} notifieringar': 'Imported: {c} cameras, {n} notifications',
   'Filen kunde inte läsas': 'The file could not be read',
   'Inloggning': 'Login', 'Logga in med DSM-konto': 'Log in with DSM account', 'Tillåtna DSM-konton (kommaseparerat, tomt = alla)': 'Allowed DSM accounts (comma separated, empty = all)',
@@ -169,9 +172,10 @@ const EN = {
   'Skapa först en regel med webhook för valfri kamera i Surveillance Station. Den används som mall.': 'First create a rule with a webhook for any camera in Surveillance Station. It is used as a template.',
   'Regeln skapades': 'The rule was created', 'Adressen uppdaterades': 'The address was updated',
   'Regeln {n} skapades {d}': 'The rule {n} was created {d}', 'men kan inte bekräftas.': 'but cannot be confirmed.',
-  'Kopiera rådata': 'Copy raw data', 'Regeln {n} reagerar inte på rörelse för den här kameran.': 'The rule {n} does not react to motion for this camera.', 'Regeln {n} är inte aktiv i Home Mode. SynoArgus styr själv via lägen, så regeln bör alltid vara aktiv.': 'The rule {n} is not active in Home Mode. SynoArgus decides via modes, so the rule should always be active.',
+  'Kopiera rådata': 'Copy raw data', 'Regeln {n} reagerar inte på rörelse för den här kameran.': 'The rule {n} does not react to motion for this camera.', 'Regeln {n} är avstängd i Surveillance Station. Kameran larmar inte.': 'The rule {n} is turned off in Surveillance Station. The camera does not alarm.',
+  'Slå på regeln': 'Turn on the rule', 'Regeln är avstängd': 'The rule is turned off',
   'Rätta regeln': 'Fix the rule', 'Regeln skapades men kan inte bekräftas': 'The rule was created but cannot be confirmed', 'Regeln uppdaterades': 'The rule was updated',
-  'Jämför modellerna med Utvärdera modeller nedan – under 1 s per bild är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se README.': 'Compare the models with Evaluate models below – under 1 s per image is good. Own models (e.g. YOLO26) are added with the converter, see the README.',
+  'Jämför modellerna med Utvärdera modeller nedan – under 1 s per bild är bra. Egna modeller (t.ex. YOLO26) läggs till med konverteraren, se guiden på GitHub.': 'Compare the models with Evaluate models below – under 1 s per image is good. Own models (e.g. YOLO26) are added with the converter, see the guide on GitHub.',
   'snabbast, lägst träffsäkerhet': 'fastest, lowest accuracy', 'noggrannast, 2–3 ggr långsammare': 'most accurate, 2–3× slower', 'balanserad': 'balanced',
   'mycket tung för en NAS': 'very heavy for a NAS', 'egen modell': 'own model',
   'Uppdatera i Container Manager: <b>Projekt</b> &gt; synoargus &gt; <b>Åtgärd</b> &gt; <b>Stoppa</b>, sedan <b>Åtgärd</b> &gt; <b>Bygg</b> (hämtar den nya imagen). Städa till sist under <b>Image</b> &gt; <b>Remove Unused Images</b>.': 'Update in Container Manager: <b>Project</b> &gt; synoargus &gt; <b>Action</b> &gt; <b>Stop</b>, then <b>Action</b> &gt; <b>Build</b> (pulls the new image). Finally clean up under <b>Image</b> &gt; <b>Remove Unused Images</b>.',
@@ -240,6 +244,7 @@ function typeOptions(list) {
 function moreOpen() { try { return localStorage.getItem('synoargus.camMore') === '1'; } catch (e) { return false; } }
 const fmtTime = ts => new Date(ts * 1000).toLocaleString(S.lang === 'en' ? 'en-GB' : 'sv-SE', { dateStyle: 'short', timeStyle: 'medium' });
 const fmtClock = ts => new Date(ts * 1000).toLocaleTimeString(S.lang === 'en' ? 'en-GB' : 'sv-SE');
+const fmtShort = ts => new Date(ts * 1000).toLocaleTimeString(S.lang === 'en' ? 'en-GB' : 'sv-SE', { hour: '2-digit', minute: '2-digit' });
 const num = v => (v === '' || v === null || v === undefined) ? null : Number(v);
 
 async function api(path, opts = {}) {
@@ -350,6 +355,7 @@ function translateChrome() {
   $('#logoutBtn').textContent = t('Logga ut');
   $('#saveBarText').textContent = t('Osparade ändringar'); $('#saveTop').textContent = t('Spara');
   $('#viewerClose').textContent = t('Stäng'); $('#viewer').setAttribute('aria-label', t('Bild'));
+  $('#askPwTitle').textContent = t('Bekräfta med lösenord'); $('#askPwLabel').textContent = t('Lösenord'); $('#askPwOk').textContent = t('Bekräfta'); $('#askPwNo').textContent = t('Avbryt');
 }
 
 async function loadConfig() {
@@ -370,6 +376,30 @@ function updateBadge() {
 
 /* ---------------------------------------------------------------- osparade ändringar */
 function isDirty() { try { return !!(S.dirty && S.dirty()); } catch (e) { return false; } }
+/* Sparar med knappen btn: sidan är låst så länge, så att inget som skrivs under tiden försvinner. Ritas om bara om man är kvar. */
+async function saveLocked(btn, send) {
+  btn.disabled = true; main.inert = true;
+  try { await send(); toast(t('Sparat')); if (document.contains(btn)) render(); }
+  catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; main.inert = false; }
+}
+/* NAS-adressen och vem som får logga in: servern svarar 428 och vill ha lösenordet innan den sparar */
+function askPassword(text) {
+  const d = $('#askPw'), inp = $('#askPwInput');
+  $('#askPwText').textContent = text; inp.value = ''; d.returnValue = '';
+  d.showModal(); inp.focus();
+  return new Promise(done => d.addEventListener('close', () => { const v = inp.value; inp.value = ''; done(d.returnValue === 'ok' && v ? v : null); }, { once: true }));
+}
+async function withPassword(send) {
+  for (let pw; ;) {
+    try { return await send(pw); }
+    catch (e) {
+      if (e.status !== 428) throw e;
+      pw = await askPassword(e.message);
+      if (pw === null) throw new Error(t('Inget sparades'));
+    }
+  }
+}
 function confirmLeave() {
   if (!isDirty()) return true;
   if (!confirm(t('Du har ändringar som inte är sparade. Lämna ändå?'))) return false;
@@ -382,6 +412,7 @@ function refreshSave() {
   const target = S.saveBtn && $(S.saveBtn);
   const on = !!(S.state?.logged_in && target && isDirty());
   if (bar.hidden === on) { bar.hidden = !on; placeBars(); }
+  $('#saveBarText').textContent = S.saving || t('Osparade ändringar');
   $('#saveTop').disabled = !!(target && target.disabled);
 }
 ['input', 'change', 'click', 'keyup'].forEach(ev => document.addEventListener(ev, () => setTimeout(refreshSave, 0), true));
@@ -417,7 +448,18 @@ function go(tab, sub) {
 /* webbläsarens bakåtknapp går till förra sidan i SynoArgus */
 function here() { return { tab: S.tab, sub: S.sub, cam: S.cam, page: S.camPage }; }
 function remember() { try { if (JSON.stringify(history.state) !== JSON.stringify(here())) history.pushState(here(), ''); } catch (e) { /* */ } }
+/* Förstorad bild: Tillbaka stänger den och stannar på sidan. Bilden får därför ett eget steg i historiken. */
+function openViewer(src) {
+  $('#viewerImg').src = src; $('#viewer').showModal();
+  try { history.pushState({ ...here(), viewer: true }, ''); } catch (e) { /* */ }
+}
+let viewerBack = false;
+$('#viewer').addEventListener('close', () => { if (history.state?.viewer) { viewerBack = true; history.back(); } });
+$('#askPwNo').addEventListener('click', () => $('#askPw').close());
 window.addEventListener('popstate', e => {
+  if (viewerBack) { viewerBack = false; return; }
+  if ($('#viewer').open) { $('#viewer').close(); return; }
+  if ($('#askPw').open) { $('#askPw').close(); remember(); return; }
   const h = e.state; if (!h || !S.state?.logged_in) return;
   if (S.showCam && S.tab === 'settings' && S.sub === 'cameras' && h.tab === S.tab && h.sub === S.sub && h.cam === S.cam) return S.showCam(h.page, false);
   if (!confirmLeave()) { remember(); return; }
@@ -466,7 +508,7 @@ function setCrumb(label, fn, deep = false) {
 
 function render() {
   stopAll();
-  S.dirty = null; S.saveBtn = null; S.showCam = null;
+  S.dirty = null; S.saveBtn = null; S.showCam = null; S.saving = '';
   const st = S.state;
   const inSettings = !!(st.logged_in && st.setup_done && !st.config_error && S.tab === 'settings');
   if (inSettings && !S.sub && wideScreen.matches) S.sub = 'cameras';
@@ -637,7 +679,7 @@ async function renderEvents() {
         <div class="meta">
           <div class="row" style="justify-content:space-between"><strong>${esc(ev.camera)}</strong><span class="muted">${fmtTime(ev.ts)}</span></div>
           <div>${ev.alarm ? ev.types.map(x => `<span class="tag">${esc(tname(x))}</span>`).join(' ') : ev.meta?.skipped ? `<span class="tag">⏸ ${t('Hoppades över – utvärdering av modeller pågick')}</span>` : `<span class="muted">${t('Inget av intresse')}</span>`}</div>
-          <div class="muted small">${[ev.ms ? ev.ms + ' ms' : '', ev.notified?.length ? ev.notified.map(n => n.pending ? `<span class="muted" title="${esc(t('väntar på anrop'))}">${esc(n.name)} ⏳</span>` : `<span class="${n.ok ? 'okc' : 'err'}" title="${esc(n.error || (n.requested ? t('skickad på begäran') : ''))}">${esc(n.name)} ${n.ok ? '✓' : '✗'}</span>`).join(' ') : ''].filter(Boolean).join(' · ')}</div>
+          <div class="muted small">${[ev.ms ? ev.ms + ' ms' : '', ev.notified?.length ? ev.notified.map(n => n.pending ? `<span class="muted" title="${esc(t('väntar på anrop'))}">${esc(n.name)} ⏳</span>` : n.retry && !n.ok ? `<span class="muted" title="${esc(n.error || '')}">${esc(n.name)}: ${esc(t('försöker igen {t}', { t: fmtShort(n.retry) }))}</span>` : `<span class="${n.ok ? 'okc' : 'err'}" title="${esc(n.error || (n.requested ? t('skickad på begäran') : n.tried ? t('skickad vid försök {n}', { n: n.tried }) : ''))}">${esc(n.name)} ${n.ok ? '✓' : '✗'}</span>`).join(' ') : ''].filter(Boolean).join(' · ')}</div>
         </div>
       </div>`).join(''));
     if (events.length) last = events[events.length - 1].id;
@@ -647,7 +689,7 @@ async function renderEvents() {
   $('#evAll').onchange = () => load(true);
   $('#evMore').onclick = () => load(false);
   $('#evList').addEventListener('click', e => {
-    if (e.target.tagName === 'IMG') { $('#viewerImg').src = e.target.src; $('#viewer').showModal(); }
+    if (e.target.tagName === 'IMG') openViewer(e.target.src);
   });
   try { await load(true); } catch (e) { toast(e.message, true); }
 }
@@ -930,19 +972,18 @@ function renderCamEditor(cam) {
     const raw = `<details class="small rawbox"><summary class="muted">${t('Visa rådata från Surveillance Station')}</summary>
       <div class="row" style="margin:6px 0"><button type="button" class="btn" data-copy="${rawId}">${t('Kopiera rådata')}</button></div>
       <pre class="notes raw" id="${rawId}">${esc(JSON.stringify(r.raw, null, 2))}</pre></details>`;
-    const good = r.rules.filter(x => x.current && x.event_ok && x.home_ok !== false);
+    const good = r.rules.filter(x => x.current && x.event_ok && x.on);
     const badEvt = r.rules.filter(x => !x.event_ok);
-    const badHome = r.rules.filter(x => x.event_ok && x.home_ok === false);
-    const oldUrl = r.rules.filter(x => !x.current && x.event_ok && x.home_ok !== false);
-    const st = x => x.enabled === false || x.enabled === 0 ? ` <span class="tag">${t('avstängd')}</span>` : '';
+    const oldUrl = r.rules.filter(x => !x.current && x.event_ok);
+    const off = r.rules.filter(x => x.current && x.event_ok && !x.on);
     let html = '';
     if (badEvt.length) html = `<span class="err">${t('Regeln {n} reagerar inte på rörelse för den här kameran.', { n: esc(badEvt.map(x => x.name).join(', ')) })}</span> <button class="btn" id="arFix">${t('Rätta regeln')}</button>`;
-    else if (badHome.length) html = `<span class="warn">${t('Regeln {n} är inte aktiv i Home Mode. SynoArgus styr själv via lägen, så regeln bör alltid vara aktiv.', { n: esc(badHome.map(x => x.name).join(', ')) })}</span> <button class="btn" id="arFix">${t('Rätta regeln')}</button>`;
-    else if (good.length) html = `<span class="okc">✓ ${t('Regel finns i Surveillance Station: {n}', { n: esc(good.map(x => x.name).join(', ')) })}</span>${good.map(st).join('')}`;
+    else if (good.length) html = `<span class="okc">✓ ${t('Regel finns i Surveillance Station: {n}', { n: esc(good.map(x => x.name).join(', ')) })}</span>`;
     else if (oldUrl.length) html = `<span class="err">${t('Regeln {n} pekar på en gammal adress.', { n: esc(oldUrl.map(x => x.name).join(', ')) })}</span> <button class="btn" id="arUpdate">${t('Uppdatera adressen')}</button>`;
+    else if (off.length) html = `<span class="err">${t('Regeln {n} är avstängd i Surveillance Station. Kameran larmar inte.', { n: esc(off.map(x => x.name).join(', ')) })}</span> <button class="btn" id="arEnable">${t('Slå på regeln')}</button>`;
     else html = `<span>${t('Ingen regel för kameran i Surveillance Station.')}</span> <button class="btn" id="arCreate">${t('Skapa regel')}</button>`;
-    info.ar = badEvt.length || badHome.length ? { bad: t('Regeln behöver rättas') } : good.length ? { text: t('Regel finns i Surveillance Station') }
-      : oldUrl.length ? { bad: t('Regeln pekar på en gammal adress') } : { bad: t('Ingen regel – kameran larmar inte') };
+    info.ar = badEvt.length ? { bad: t('Regeln behöver rättas') } : good.length ? { text: t('Regel finns i Surveillance Station') }
+      : oldUrl.length ? { bad: t('Regeln pekar på en gammal adress') } : off.length ? { bad: t('Regeln är avstängd') } : { bad: t('Ingen regel – kameran larmar inte') };
     drawMenu();
     box.className = 'arbox small'; box.innerHTML = html + raw;
     const run = async (action, btn) => {
@@ -956,6 +997,7 @@ function renderCamEditor(cam) {
     };
     $('#arUpdate') && ($('#arUpdate').onclick = e => run('update', e.target));
     $('#arFix') && ($('#arFix').onclick = e => run('fix', e.target));
+    $('#arEnable') && ($('#arEnable').onclick = e => run('enable', e.target));
     $('#arCreate') && ($('#arCreate').onclick = e => run('create', e.target));
   };
   loadAr();
@@ -1298,10 +1340,7 @@ function drawNotifiers() {
       }
     });
   });
-  $('#saveN').onclick = async () => {
-    try { await api('/api/notifiers', { method: 'PUT', body: NOTI }); await loadConfig(); toast(t('Sparat')); render(); }
-    catch (e) { toast(e.message, true); }
-  };
+  $('#saveN').onclick = e => saveLocked(e.target, async () => { await api('/api/notifiers', { method: 'PUT', body: NOTI }); await loadConfig(); });
 }
 
 function fieldsFor(n) {
@@ -1472,7 +1511,7 @@ function drawEvaluate() {
     catch (e) { toast(e.message, true); }
   };
   $('#evGrid').addEventListener('click', e => {
-    if (e.target.tagName === 'IMG') { $('#viewerImg').src = e.target.src; $('#viewer').showModal(); return; }
+    if (e.target.tagName === 'IMG') { openViewer(e.target.src); return; }
     const b = e.target.closest('[data-use]'); if (!b) return;
     const f = $('#setForm');
     f.elements['det.model'].value = b.dataset.use;
@@ -1553,9 +1592,7 @@ function drawModesPanel() {
       const ev = A.schedule[+d.sd]; ev.days = ev.days || [0, 1, 2, 3, 4, 5, 6]; const day = +d.day;
       ev.days = ev.days.includes(day) ? ev.days.filter(x => x !== day) : [...ev.days, day].sort(); e.target.classList.toggle('on');
     } else if (e.target.id === 'mSave') {
-      e.target.disabled = true;
-      try { await api('/api/settings', { method: 'PUT', body: { modes: M, mode_auto: A } }); await loadConfig(); updateModePill(S.cfg.mode); toast(t('Sparat')); render(); }
-      catch (err) { toast(err.message, true); e.target.disabled = false; }
+      saveLocked(e.target, async () => { await api('/api/settings', { method: 'PUT', body: { modes: M, mode_auto: A } }); await loadConfig(); updateModePill(S.cfg.mode); });
     }
   });
 }
@@ -1598,7 +1635,7 @@ function renderGuide() {
     ${g.sections.map(([id, title, html]) => `<div class="panel" id="g-${id}"><h3>${esc(title)}</h3>
       ${GUIDE_SHOTS[id] ? `<img class="shot" loading="lazy" src="/static/guide/${S.lang === 'en' ? 'en' : 'sv'}-${GUIDE_SHOTS[id]}.jpg" alt="">` : ''}${html}</div>`).join('')}
   </div>`;
-  main.querySelectorAll('img.shot').forEach(im => { im.onclick = () => { $('#viewerImg').src = im.src; $('#viewer').showModal(); }; });
+  main.querySelectorAll('img.shot').forEach(im => { im.onclick = () => openViewer(im.src); });
   main.querySelectorAll('a[href^="#g-"]').forEach(a => a.addEventListener('click', e => {
     const el = document.getElementById(a.getAttribute('href').slice(1));
     if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }

@@ -101,7 +101,7 @@ for bad in ({"_synoargus": {}, "cameras": {"A": {"threshold": []}}, "notifiers":
     except main.HTTPException as e: assert e.status_code == 400
 assert json.dumps(config.get(), sort_keys=True) == before
 r = run(main.import_settings(R, {"_synoargus": {}, "cameras": {"A": {"threshold": 70, "bogus": 1}}, "notifiers": [], "secret": "stolen",
-                               "setup_done": False, "unknown_key": {"x": 1}, "auth": {"allowed_users": ["bob"]}}))
+                               "setup_done": False, "unknown_key": {"x": 1}, "auth": {"allowed_users": ["bob"]}, "_confirm": config.get("synology", "password")}))
 assert config.get("secret") != "stolen" and config.get("setup_done") and "unknown_key" not in config.get()
 assert config.get("cameras")["A"]["threshold"] == 70 and "bogus" not in config.get("cameras")["A"]
 assert "anna" in config.get("auth", "allowed_users")               # whoever imports is not locked out

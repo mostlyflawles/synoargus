@@ -34,7 +34,9 @@ if not pts:
     log(f"No .pt files in {IN}. Put e.g. yolo26s.pt in the 'modeller' folder.")
     sys.exit(0)
 
-from ultralytics import YOLO  # noqa: E402  (import is slow, only when needed)
+from ultralytics import YOLO, settings  # noqa: E402  (import is slow, only when needed)
+
+settings.update({"sync": False})      # Ultralytics otherwise sends usage statistics to Google
 
 os.makedirs(OUT, exist_ok=True)
 work = "/work"

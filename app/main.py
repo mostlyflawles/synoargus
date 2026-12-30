@@ -188,7 +188,7 @@ def set_session(resp, request, user, method):
 
 # Så många fel på 5 minuter. "dsm" räknar det som når DSM: DSM spärrar SynoArgus adress efter (normalt) 10 fel,
 # och då slutar även larmen att fungera. Hemnätet har en egen andel, så att gissningar utifrån inte stänger ute er.
-LIMITS = {"ip": 5, "user": 10, "peer": 20, "dsm": 4}
+LIMITS = {"ip": 5, "user": 10, "peer": 20, "dsm": 4, "confirm": 5}
 
 
 def too_many(*keys):
@@ -311,6 +311,76 @@ def guard_settings(new, old, missing=None):
     a = new.get("auth")
     guard_secrets(a.get("sso") if isinstance(a, dict) else None, (old.get("auth") or {}).get("sso"),
                   ("client_secret",), lambda d: net.origin(d.get("issuer")), "SSO", missing)
+
+
+# ---- NAS-adressen och vem som får logga in: där räcker det inte att vara inloggad
+def _sign_in(a):
+    """Det i inloggningen som avgör vem som kommer in."""
+    sso = a.get("sso") or {}
+    out = {"dsm": bool(a.get("dsm_login", True)),
+           "users": sorted({u.strip().lower() for u in a.get("allowed_users") or [] if u.strip()}),
+           "sso": bool(sso.get("enabled")), "issuer": (sso.get("issuer") or "").rstrip("/"),
+           "client": sso.get("client_id") or ""}
+    if out["sso"]:
+        out.update(secret=sso.get("client_secret") or "", redirect=sso.get("redirect_url") or "",
+                   tls=sso.get("verify_tls"))
+    return out
+
+
+def sensitive_change(old, new):
+    """Vad i new som kräver lösenordet: "nas" (adressen eller kontot), "login" (vem som får logga in) eller ingenting."""
+    a, b = old["synology"], {**old["synology"], **(new.get("synology") or {})}
+    if a.get("url") and net.origin(a["url"]) + (a["url"].rstrip("/"),) != net.origin(b["url"]) + (b["url"].rstrip("/"),):
+        return "nas"
+    na = new.get("auth") or {}
+    auth_new = {**old["auth"], **na, "sso": {**(old["auth"].get("sso") or {}), **(na.get("sso") or {})}}
+    if _sign_in(old["auth"]) != _sign_in(auth_new):
+        return "login"
+    if (a.get("user"), a.get("password")) != (b.get("user"), b.get("password")):
+        return "account"
+    return None
+
+
+def confirm_password(old, given):
+    """Lösenordet till NAS-kontot, jämfört med det sparade. Då fungerar det även när NAS:en inte svarar."""
+    saved = old["synology"].get("password") or ""
+    if not saved:               # inget att jämföra med (t.ex. efter en import utan lösenord)
+        return
+    ask = err(428, "Skriv lösenordet som är sparat för {u} i Surveillance Station för att bekräfta ändringen.",
+              u=old["synology"].get("user") or "?")
+    if not given:
+        raise ask
+    if too_many("confirm"):
+        raise err(429, "För många försök, vänta 5 minuter")
+    stamp = failed("confirm")
+    if not hmac.compare_digest(str(given).encode("utf-8", "replace"), saved.encode("utf-8", "replace")):
+        raise err(428, "Fel lösenord. Skriv det som är sparat för {u} i Surveillance Station.",
+                  u=old["synology"].get("user") or "?")
+    forgive(stamp, "confirm")
+
+
+async def confirm_change(old, new, given):
+    what = sensitive_change(old, new)
+    if not what:
+        return
+    same = (old["synology"].get("user") or "").lower() == ((new.get("synology") or {}).get("user") or old["synology"].get("user") or "").lower()
+    if what == "account" and same and not given:
+        # Nytt lösenord för samma konto: godtas om NAS:en godtar det. Ett annat konto räcker inte, då skulle den som är
+        # inloggad kunna byta till sitt eget och sedan svara med dess lösenord.
+        s = {**old["synology"], **new["synology"]}
+        if too_many("confirm"):
+            raise err(429, "För många försök, vänta 5 minuter")
+        stamp = failed("confirm")
+        try:
+            await dsm_login_check(s["url"], bool(s.get("verify_tls")), s.get("user") or "", s.get("password") or "")
+            forgive(stamp, "confirm")
+            return
+        except SynologyError as e:
+            if e.code not in (0, 403):
+                raise err(428, "NAS:en godtog inte det nya lösenordet: {e} Vill du spara det ändå, skriv det gamla "
+                               "lösenordet för {u}.", e=str(e).rstrip(".") + ".", u=old["synology"].get("user") or "?")
+            forgive(stamp, "confirm")
+    confirm_password(old, given)
 
 
 def guard_notifiers(items, old_list, missing=None):
@@ -468,6 +538,12 @@ def csp(request):
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
+# Det enda sidan behöver är helskärm och ljud (Översikt); allt annat som webbläsaren kan ge ut är avstängt
+PERMISSIONS = "fullscreen=(self), autoplay=(self), picture-in-picture=(self), clipboard-write=(self), " + ", ".join(f"{x}=()" for x in (
+    "camera", "microphone", "geolocation", "display-capture", "payment", "usb", "serial", "hid", "bluetooth", "midi",
+    "accelerometer", "gyroscope", "magnetometer", "browsing-topics"))
+
+
 @app.middleware("http")
 async def headers(request, call_next):
     lg = request.headers.get("x-lang")
@@ -489,6 +565,7 @@ async def headers(request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     resp.headers["Content-Security-Policy"] = csp(request)
+    resp.headers["Permissions-Policy"] = PERMISSIONS
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/") and "cache-control" not in resp.headers:
@@ -603,6 +680,9 @@ async def _setup(request, body):
     url = (syn.get("url") or "").strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
         raise err(400, "Adressen måste börja med http:// eller https://")
+    if not net.plain_base(url):
+        raise invalid(validate.Invalid("url"))
+    await check_nas({"url": url})
     s = {"url": url, "user": (syn.get("user") or "").strip(), "password": syn.get("password") or "",
          "verify_tls": bool(syn.get("verify_tls")), "quality": syn.get("quality") or "high"}
     keys, _ = login_keys(request)
@@ -810,21 +890,27 @@ async def put_settings(request: Request, body: dict = Body(...)):
     old = config.get()
     allowed = ("synology", "auth", "detector", "defaults", "storage", "overview", "public_url", "language", "timezone",
                "modes", "mode_auto")
-    new = unmask({k: v for k, v in body.items() if k in allowed}, old)
+    new = deepcopy({k: v for k, v in body.items() if k in allowed})
     try:
         validate.settings(new, {m["name"] for m in detector.status()["available"]})
     except validate.Invalid as e:
         raise invalid(e)
-    guard_settings(deepcopy(body), old)
+    guard_settings(new, old)            # efter kontrollen: det är de värdena som sparas
+    new = unmask(new, old)
+    await check_nas(new.get("synology"))
     if "auth" in new:
         was, sso = old["auth"].get("sso", {}), new["auth"].get("sso")
         if sso:
             sso = new["auth"]["sso"] = {**was, **sso}
-            if sso["enabled"] and sso["issuer"] != was.get("issuer") and not sso["issuer"].startswith("https://"):
+            if sso["issuer"] and not sso["issuer"].startswith("https://") \
+                    and (sso["issuer"] != was.get("issuer") or (sso["enabled"] and not was.get("enabled"))):
                 raise err(400, "Adressen till SSO-servern måste börja med https://")
             if sso["enabled"] and not was.get("enabled") and sso.get("verify_tls") is None:
                 sso["verify_tls"] = True
         validate_auth(request, {**old["auth"], **new["auth"]})
+    # Byts NAS-adressen måste lösenordet ändå skrivas: är det samma som det sparade räcker det som bekräftelse
+    typed = body["synology"].get("password") if isinstance(body.get("synology"), dict) else None
+    await confirm_change(old, new, body.get("confirm") or (typed if typed != MASK and sensitive_change(old, new) == "nas" else None))
     if "timezone" in new:
         try:
             apply_timezone(new["timezone"])
@@ -871,7 +957,7 @@ async def put_settings(request: Request, body: dict = Body(...)):
 
 
 @app.get("/api/export")
-async def export_settings(request: Request, secrets: int = 1):
+async def export_settings(request: Request, secrets: int = 0):
     require(request)
     d = config.get()
     d.pop("secret", None)
@@ -882,6 +968,15 @@ async def export_settings(request: Request, secrets: int = 1):
                        "secrets": bool(secrets)}
     name = f"synoargus-settings-{datetime.now().strftime('%Y%m%d-%H%M')}.json"
     return JSONResponse(d, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+async def check_nas(syn):
+    """NAS-adressen får inte gå till SynoArgus egna tjänster."""
+    if syn and syn.get("url"):
+        try:
+            await net.check_target(syn["url"])
+        except net.Blocked:
+            raise invalid(validate.Invalid("url"))
 
 
 def _import_plan(request, body):
@@ -896,11 +991,12 @@ def _import_plan(request, body):
     try:
         notis = validate.notifier_list(body.get("notifiers") or [], notifiers.KINDS)
         guard_notifiers(notis, old.get("notifiers"), missing)
-        guard_settings(body, old, missing)
         notis = unmask_notifiers(notis, old.get("notifiers"))
         notis = [{**notifiers.new_notifier(n["type"]), **n} for n in notis]
-        new = unmask({k: v for k, v in body.items() if k in keep}, old)
+        new = {k: v for k, v in body.items() if k in keep}
         validate.settings(new)
+        guard_settings(new, old, missing)
+        new = unmask(new, old)
         if new.get("language") not in ("sv", "en"):
             new.pop("language", None)
         if not isinstance(new.get("trigger_token"), str) or len(new.get("trigger_token") or "") < 8:
@@ -929,6 +1025,10 @@ def _import_plan(request, body):
     a = new.setdefault("auth", {})
     a = {**old["auth"], **a, "sso": {**old["auth"].get("sso", {}), **(a.get("sso") or {})}}
     new["auth"] = a
+    if (a["sso"].get("issuer") or "").startswith("http://") and a["sso"]["issuer"] != old["auth"].get("sso", {}).get("issuer"):
+        a["sso"].update(issuer="", enabled=False)       # okrypterad: måste skrivas in igen
+        if "SSO" not in missing:
+            missing.append("SSO")
     me = current_user(request)
     if a.get("allowed_users") and me.lower() not in [u.lower() for u in a["allowed_users"]]:
         a["allowed_users"].append(me)  # lås inte ute den som importerar
@@ -970,8 +1070,13 @@ async def import_settings(request: Request, body: dict = Body(...), preview: int
     """Med preview=1 sparas inget: svaret berättar vad som skulle ändras."""
     require(request)
     new, missing = _import_plan(request, body)
+    await check_nas(new.get("synology"))
+    old = config.get()
+    confirm = bool(sensitive_change(old, new) and old["synology"].get("password"))
     if preview:
-        return _import_summary(config.get(), new, missing)
+        return {**_import_summary(old, new, missing), "confirm": old["synology"].get("user") if confirm else None}
+    if confirm:
+        confirm_password(old, body.get("_confirm"))
 
     def apply(d):
         for k, v in new.items():
@@ -1363,8 +1468,8 @@ async def live_ws(ws: WebSocket, cam: str = ""):
     await ws.accept()
     LIVE_SOCKETS.add(ws)
     try:
-        async with websockets.connect(f"{streams_mod.WS}/api/ws?src={name}", max_size=None,
-                                      open_timeout=10, ping_interval=None) as up:
+        async with websockets.unix_connect(streams_mod.SOCKET, uri=f"{streams_mod.WS}/api/ws?src={name}",
+                                           max_size=None, open_timeout=10, ping_interval=None) as up:
             # Webbläsaren eller go2rtc kan stänga när som helst (byte av flik, layout …). Det är normalt och
             # ska inte ge felutskrifter: båda riktningarna avslutas tyst och den andra stoppas.
             async def down():
@@ -2076,7 +2181,7 @@ def _rule_summary(rule, name, url, cam_id=None):
                    (cam_id is None or str(e.get("evtDevId")) == str(cam_id)) for e in _rule_events(rule))
     return {"id": rule.get("ruleId", rule.get("id")), "name": rule.get("name"), "enabled": rule.get("enabled"),
             "urls": mine, "current": url in mine, "event_ok": event_ok,
-            "home_ok": rule.get("activeInHomeMode") is not False}
+            "on": rule.get("enabled") not in (False, 0, "0", "false")}
 
 
 def _motion_events(name, cam_id):
@@ -2155,7 +2260,10 @@ async def actionrule_get(name: str, request: Request):
 async def actionrule_post(name: str, request: Request, body: dict = Body(default={})):
     """create: ny regel (rörelse -> webhook till SynoArgus).
     update: byt adress i befintliga SynoArgus-regler för kameran.
-    fix:    som update, och sätt händelsen till rörelse för rätt kamera."""
+    fix:    som update, och sätt händelsen till rörelse för rätt kamera.
+    enable: slå på kamerans avstängda regler.
+    Om regeln ska gälla i Home Mode står i Surveillance Stations egna inställningar för Home Mode, inte i regeln:
+    fältet activeInHomeMode i svaret stämmer inte med dem och används därför inte."""
     require(request)
     cam = cam_or_404(name)
     url = _trigger_url(request, name)
@@ -2165,15 +2273,17 @@ async def actionrule_post(name: str, request: Request, body: dict = Body(default
         cam_id = await _ss_id(cam)
         _, rules = await _rules()
         before = _rule_ids(rules)
-        if action in ("update", "fix"):
+        if action in ("update", "fix", "enable"):
             changed = 0
             for rule in rules:
                 sm = _rule_summary(rule, name, url, cam_id)
-                if not sm or (sm["current"] and ((sm["event_ok"] and sm["home_ok"]) or action == "update")):
+                if not sm or (not (sm["current"] and sm["event_ok"] and not sm["on"]) if action == "enable" else
+                              sm["current"] and (sm["event_ok"] or action == "update")):
                     continue
                 new = _walk_strings(rule, lambda x: url if x in sm["urls"] else x)
+                if action == "enable":
+                    new["enabled"] = True
                 if action == "fix":
-                    new["activeInHomeMode"] = True  # SynoArgus avgör själv via lägen
                     if not sm["event_ok"]:
                         new["events"] = _motion_events(name, cam_id)
                         if not str(new.get("actSchedule", "1")).strip("1") == "":
@@ -2203,6 +2313,8 @@ async def actionrule_post(name: str, request: Request, body: dict = Body(default
             return {"ok": True, **result, "confirmed": True, "rules": []}       # kameran har ingen regel att uppdatera
         if not found:
             raise err(502, "Surveillance Station tog emot anropet men regeln syns inte. Skapa den manuellt.")
+        if action == "enable" and not any(r["on"] and r["event_ok"] for r in found):
+            raise err(502, "Surveillance Station slog inte på regeln. Slå på den i Action Rules i Surveillance Station.")
         if created:
             _remember_rule(name, {"name": f"SynoArgus - {name}", "created": time.time(), "confirmed": True})
     except HTTPException:

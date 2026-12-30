@@ -99,6 +99,9 @@ td, th { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: lef
 dialog#viewer { border: 0; padding: 0; background: transparent; max-width: 96vw; }
 dialog#viewer img { max-width: 96vw; max-height: 86vh; display: block; border-radius: 8px; }
 dialog#viewer form { text-align: center; margin-top: 8px; }
+dialog#askPw { width: min(420px, 92vw); padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); }
+dialog#askPw h3 { margin: 0 0 8px; }
+dialog#askPw .row { margin-top: 14px; }
 dialog::backdrop { background: rgba(0,0,0,.75); }
 @media (max-width: 600px) { main { padding: 12px; } }
 

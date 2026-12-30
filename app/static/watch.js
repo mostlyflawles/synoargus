@@ -263,11 +263,10 @@ async function renderWatch() {
   timer = setTimeout(poll, status.active ? 2000 : 10000);
 
   // ---- spara och ta bort
-  $('#wSave').onclick = async () => {
+  $('#wSave').onclick = e => {
     const body = collect();
     if (!body.zone) { toast(t('Rita en zon först.'), true); return; }
-    try { await api(`/api/watches/${enc}`, { method: 'PUT', body }); S.dirty = null; toast(t('Sparat')); render(); }
-    catch (e) { toast(e.message, true); }
+    saveLocked(e.target, () => api(`/api/watches/${enc}`, { method: 'PUT', body }));
   };
   if ($('#wDel')) $('#wDel').onclick = async () => {
     if (!confirm(t('Ta bort bevakningen för {cam}?', { cam }))) return;

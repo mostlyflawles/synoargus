@@ -74,6 +74,10 @@ assert run(many_calls(10)) == 10 and DSM["logins"] == 2 and len(NOTES) == 1
 assert ss.login_status()["attempts"] == 2
 
 # ---- new password saved under Settings: tried at once, works, a notification that it works again
+async def dsm_check(url, verify, user, password, otp=None):
+    if password != DSM["password"]: raise SynologyError(400, auth=True)
+    return True
+main.dsm_login_check = dsm_check
 run(main.put_settings(R, {"synology": {"password": "new"}}))
 assert run(many_calls(5)) == 0 and DSM["logins"] == 3
 assert ss.login_status() == {"ok": True}

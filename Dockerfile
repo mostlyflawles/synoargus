@@ -2,7 +2,8 @@
 # Stage 1: built-in models (YOLOX, Apache-2.0) converted to OpenVINO
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS models
-ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1
+# OPENVINO_TELEMETRY_OPTOUT: OpenVINO otherwise sends usage statistics to Google.
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1 OPENVINO_TELEMETRY_OPTOUT=1
 RUN pip install "openvino>=2025.3,<2026"
 WORKDIR /build
 # Optional: put yolox_*.onnx in ./modeller to avoid downloading during the build.
@@ -16,12 +17,12 @@ RUN MODELS=${MODELS} python prepare_models.py /models 2>&1
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONUNBUFFERED=1 \
-    SYNOARGUS_DATA=/data SYNOARGUS_MODELS=/models
+    SYNOARGUS_DATA=/data SYNOARGUS_MODELS=/models OPENVINO_TELEMETRY_OPTOUT=1
 # fonts-dejavu-core: labels on images. intel-opencl-icd: Intel iGPU support for OpenVINO.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-dejavu-core tzdata ocl-icd-libopencl1 intel-opencl-icd \
  && rm -rf /var/lib/apt/lists/*
-# go2rtc (MIT, https://github.com/AlexxIT/go2rtc): live video for the Overview tab. Listens on 127.0.0.1 only.
+# go2rtc (MIT, https://github.com/AlexxIT/go2rtc): live video for the Overview tab. No network port, only a socket file.
 ARG GO2RTC_VERSION=1.9.9
 # The build stops if the file does not match the checksum. Change both when changing version (empty: only printed).
 ARG GO2RTC_SHA256=aca941066c816cd69f4d689bf556f924057f5087449c2fdd7d5854d9aaec8ea9

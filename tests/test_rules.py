@@ -51,6 +51,14 @@ assert fixed["events"][0]["evtId"] == 5 and fixed["events"][0]["evtSrc"] == 0 an
 assert fixed["actSchedule"] == "1" * 336 and r["rules"][0]["event_ok"]
 print("fix OK")
 
+# 1b. en avstängd regel syns och kan slås på; Home Mode-fältet bedöms inte och skrivs inte om
+fixed["enabled"] = False; fixed["activeInHomeMode"] = False
+g = run(main.actionrule_get("Backyard", R)); assert g["rules"][0]["on"] is False and "home_ok" not in g["rules"][0]
+r = run(main.actionrule_post("Backyard", R, {"action": "enable"})); fixed = [x for x in RULES if x["ruleId"] == 154][0]
+assert r["updated"] == 1 and r["rules"][0]["on"] and fixed["enabled"] is True and fixed["activeInHomeMode"] is False
+n = len(SAVED); assert run(main.actionrule_post("Backyard", R, {"action": "enable"}))["updated"] == 0 and len(SAVED) == n
+SAVED.pop()
+
 # 2. skapa för tre kameror -> tre NYA regler, inget befintligt ändrat
 for n in ("Front", "Hall", "Garage"):
     r = run(main.actionrule_post(n, R, {"action": "create"}))

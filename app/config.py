@@ -217,7 +217,7 @@ class Config:
             if changed:
                 self.save()
 
-    def save(self):
+    def save(self, data=None):
         with self._lock:
             if self.damaged:
                 raise Damaged("config.json")
@@ -229,7 +229,7 @@ class Config:
             # filen innehåller lösenord: den skapas läsbar bara för SynoArgus, inte efteråt
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=2)
+                json.dump(self.data if data is None else data, f, ensure_ascii=False, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
             try:
@@ -249,12 +249,14 @@ class Config:
             return deepcopy(cur)
 
     def update(self, fn):
-        """Kör fn(data) under lås och spara."""
+        """Kör fn(data) under lås och spara. Går det inte att spara gäller de gamla inställningarna fortfarande."""
         with self._lock:
             if self.damaged:
                 raise Damaged("config.json")
-            fn(self.data)
-            self.save()
+            new = deepcopy(self.data)
+            fn(new)
+            self.save(new)
+            self.data = new
 
     def cam_setting(self, cam, key):
         v = cam.get(key)

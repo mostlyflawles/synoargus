@@ -4,8 +4,13 @@ Ogiltiga värden ger ValueError med fältets namn. Okända fält tas bort.
 """
 import re
 
+from . import net
+
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}\Z")       # id på notifieringar (hamnar i sidans kod och i adresser)
+
+
+TOPIC_RE = re.compile(r"^[-_A-Za-z0-9]{1,64}\Z")     # ämnen i ntfy (blir en del av adressen)
 
 
 class Invalid(ValueError):
@@ -43,7 +48,27 @@ def _str(v, field, maxlen=500):
         return ""
     if not isinstance(v, (str, int, float)) or isinstance(v, bool):
         raise Invalid(field)
-    return str(v)[:maxlen]
+    v = str(v)
+    if len(v) > maxlen or not storable(v):      # kortas inte: en avkortad adress går någon annanstans
+        raise Invalid(field)
+    return v
+
+
+def storable(v):
+    """Går texten att spara som UTF-8? (halva teckenpar, \\ud800, gör det inte)"""
+    try:
+        v.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _base_url(v, field, maxlen=500):
+    """Adress som SynoArgus lägger till resten på: bara http(s), värd, port och ev. en mapp."""
+    url = _str(v, field, maxlen).strip().rstrip("/")
+    if url and not net.plain_base(url):
+        raise Invalid(field)
+    return url
 
 
 def _strlist(v, field, allowed=None, maxlen=200):
@@ -53,10 +78,10 @@ def _strlist(v, field, allowed=None, maxlen=200):
         raise Invalid(field)
     out = []
     for x in v:
-        if not isinstance(x, str):
+        if not isinstance(x, str) or len(x) > maxlen or not storable(x):
             raise Invalid(field)
         if (allowed is None or x in allowed) and x not in out:
-            out.append(x[:maxlen])
+            out.append(x)
     return out
 
 
@@ -109,7 +134,7 @@ def camera(body, labels):
         out["area"] = box(body["area"], "area") if body["area"] else None
     if isinstance(body.get("action_rule"), dict):
         ar = body["action_rule"]
-        out["action_rule"] = {"name": _str(ar.get("name"), "action_rule", 200),
+        out["action_rule"] = {"name": _str(ar.get("name"), "action_rule", 300),
                               "created": _float(ar.get("created") or 0, "action_rule", 0, 1e11),
                               "confirmed": bool(ar.get("confirmed"))}
     return out
@@ -148,10 +173,7 @@ def settings(new, model_names=None):
             raise Invalid("synology")
         out = {}
         if "url" in s:
-            url = _str(s["url"], "url").strip().rstrip("/")
-            if url and not url.startswith(("http://", "https://")):
-                raise Invalid("url")
-            out["url"] = url
+            out["url"] = _base_url(s["url"], "url")
         for k in ("user", "password"):
             if k in s:
                 out[k] = _str(s[k], k)
@@ -203,7 +225,7 @@ def settings(new, model_names=None):
                 o["enabled"] = bool(sso["enabled"])
             for k in ("issuer", "client_id", "client_secret", "redirect_url"):
                 if k in sso:
-                    o[k] = _str(sso[k], k, 1000).strip()
+                    o[k] = _base_url(sso[k], k, 1000) if k == "issuer" else _str(sso[k], k, 1000).strip()
             if "verify_tls" in sso:
                 o["verify_tls"] = None if sso["verify_tls"] is None else bool(sso["verify_tls"])
             out["sso"] = o
@@ -241,7 +263,7 @@ def settings(new, model_names=None):
             mid = _str(m.get("id"), "modes", 100).strip()
             if mid and mid not in seen and not mid.startswith("@"):
                 seen.add(mid)
-                clean.append({"id": mid, "name": _str(m.get("name"), "modes", 60).strip()})
+                clean.append({"id": mid, "name": _str(m.get("name"), "modes", 200).strip()[:60]})
         if not clean:
             raise Invalid("modes")
         new["modes"] = clean
@@ -259,6 +281,12 @@ def notifier_list(items, kinds):
             if not isinstance(n["id"], str) or not ID_RE.match(n["id"]) or n["id"] in seen:
                 raise Invalid("id")
             seen.add(n["id"])
+        if any(isinstance(v, str) and (len(v) > 20000 or not storable(v)) for kv in n.items() for v in kv):
+            raise Invalid("notifiers")
+        if n["type"] == "ntfy" and n.get("topic") and n["topic"] != "********":
+            n["topic"] = _str(n["topic"], "topic", 200).strip().strip("/")
+            if not TOPIC_RE.match(n["topic"]):
+                raise Invalid("topic")
         for k in ("tls", "verify_tls"):
             if k in n:
                 n[k] = bool(n[k])

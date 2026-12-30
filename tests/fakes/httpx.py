@@ -19,6 +19,23 @@ class Response:
     def raise_for_status(self):
         if self.status_code >= 400: raise HTTPStatusError("err", response=self)
 
+class AsyncHTTPTransport:
+    def __init__(self, *a, **k): self.kw = k
+
+class _Stream:
+    def __init__(self, r): self.r = r
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    @property
+    def status_code(self): return self.r.status_code
+    async def aiter_raw(self, size=None):
+        yield self.r.content or self.r.text.encode()
+
+class _Pending:
+    def __init__(self, coro): self.coro = coro
+    async def __aenter__(self): return _Stream(await self.coro)
+    async def __aexit__(self, *a): return False
+
 class AsyncClient:
     def __init__(self, *a, **k): self.kw = k
     async def __aenter__(self): return self
@@ -31,4 +48,5 @@ class AsyncClient:
     async def post(self, url, **kw): return await self._do("POST", url, **kw)
     async def put(self, url, **kw): return await self._do("PUT", url, **kw)
     async def delete(self, url, **kw): return await self._do("DELETE", url, **kw)
+    def stream(self, method, url, **kw): return _Pending(self._do(method, url, **kw))
     async def request(self, method, url, **kw): return await self._do(method, url, **kw)

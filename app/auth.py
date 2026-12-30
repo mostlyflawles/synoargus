@@ -12,6 +12,8 @@ from urllib.parse import urlencode
 
 import httpx
 
+from . import net
+
 log = logging.getLogger("synoargus.auth")
 
 SESSION_COOKIE = "synoargus_session"
@@ -136,14 +138,17 @@ async def discover(issuer, verify_tls):
     hit = _discovery.get(key)
     if hit and hit[0] > time.time():
         return hit[1]
+    await net.check_target(_https(issuer))
     async with httpx.AsyncClient(timeout=10, verify=verify_tls) as c:
-        r = await c.get(_https(issuer) + "/.well-known/openid-configuration")
+        r = await c.get(issuer + "/.well-known/openid-configuration")
         r.raise_for_status()
         conf = r.json()
     # ett svar över https får inte skicka koden och nyckeln vidare okrypterat
     for k in ("authorization_endpoint", "token_endpoint", "userinfo_endpoint"):
         if conf.get(k) and issuer.startswith("https://") and not str(conf[k]).startswith("https://"):
             raise ValueError("SSO-servern anger en okrypterad adress")
+        if conf.get(k):
+            await net.check_target(conf[k])
     _discovery[key] = (time.time() + 3600, conf)
     return conf
 

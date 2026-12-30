@@ -181,7 +181,15 @@ nobody is home:
    latest event waiting for that notification is sent. The page shows the URL under each such notification.
 3. **Send anyway after X min** (0 = never) sends it anyway if nobody has called, marked *sent without confirmation*.
 
-Waiting notifications are marked ⏳ under Events and can be requested for 24 hours. A notification with no filters
+Waiting notifications are marked ⏳ under Events and can be requested for 24 hours.
+
+**If a notification cannot be sent** (the network is down, the service does not answer) SynoArgus tries again three times: after
+15 seconds, 1 minute and 5 minutes, also after a restart. The text then says when it happened, and Events shows *trying again
+14:32* until it succeeds or gives up. Errors that will not pass by themselves, such as a wrong key or an unknown address
+at the service, are not tried again. A notification may take 45 seconds at most. If a service received the message but its
+answer was lost, the same alarm can arrive twice.
+
+A notification with no filters
 (all cameras, types and modes) gets a yellow warning.
 
 `%image%` links require being logged in to SynoArgus and are only reachable from your network (or VPN).
@@ -378,8 +386,8 @@ The **Overview** tab shows all cameras at once, much like Multi View in Surveill
 
 How it works:
 
-- Live video goes through **[go2rtc](https://github.com/AlexxIT/go2rtc)** (MIT), bundled in the image. It listens on
-  127.0.0.1 inside the container only; the browser talks to SynoArgus, which only lets logged-in users through.
+- Live video goes through **[go2rtc](https://github.com/AlexxIT/go2rtc)** (MIT), bundled in the image. It has
+  no network port, only a socket file inside the container; the browser talks to SynoArgus, which only lets logged-in users through.
   The video is sent as fragmented MP4 over a WebSocket (Media Source Extensions); no extra port is opened.
 - The stream address (RTSP) is read from Surveillance Station. If a camera does not show, enter its own address under
   **the camera > Link > Video stream for Overview**, e.g. `rtsp://user:password@192.168.1.20:554/stream1`. The address is masked
@@ -478,7 +486,8 @@ start again automatically, also if something fails. Alarms that arrive meanwhile
 *Skipped* under Events (with *Show also without alarm*).
 
 Each model is compiled once during the evaluation and kept in the cache, so switching to it afterwards is quick.
-Otherwise, the first time a model is loaded on the GPU can take up to a minute – the page says so below the model choice.
+Otherwise, the first time a model is loaded on the GPU can take up to a minute. The page says so below the model choice, and
+shows *Loading model…* while it saves.
 
 **⚠ next to CPU**: the GPU cannot run that model – for example YOLO26 on older Intel graphics (HD 500), where the GPU
 compiler fails after about 35 s. SynoArgus remembers it (`data/gpu_unsupported.json`) and goes straight to the CPU next
@@ -502,6 +511,24 @@ The built-in models are YOLOX tiny/s/m (Apache-2.0). You can add Ultralytics mod
 A `.pt` file can contain program code. The converter reads the file first and refuses anything that is not an ordinary Ultralytics
 model; the log says what it found. If you trust the file anyway, add `TRUST_MODELS=1` under `environment:` for the converter.
 
+**A model that sees smaller objects (`IMGSZ`).** A model analyses the image at 640 x 640 pixels. The converter can make one for
+1280 x 1280, which finds people and animals further away:
+
+1. Copy the `.pt` file to a new name in `modeller`, e.g. `yolo26s.pt` → `yolo26s_1280.pt`. The name is how you tell them apart.
+2. Add this to the `synoargus-converter` part of `docker-compose.yml`, with the same indentation as `volumes:` there:
+
+   ```yaml
+       environment:
+         - IMGSZ=1280
+   ```
+3. Build the project and wait until the converter has stopped, as above. Models already converted are left as they are.
+4. Remove the two lines again. Otherwise the next model you add also gets 1280.
+5. Choose `yolo26s_1280` under Settings > AI model.
+
+1280 takes about four times as long per image, so check with *Take snapshot and analyse*. On a Celeron J3455 that is usually too
+slow: its graphics (HD 500) cannot run YOLO26, so the CPU has to do it. An **analysis area** (the camera > *Zones and area*)
+is often the better choice: the model then gets the part of the image that matters in full detail, at no extra time.
+
 To add more models later, put the files in `modeller` and start the `synoargus-converter` container again.
 You can comment the block out afterwards to save space (and delete the converter image).
 
@@ -512,10 +539,12 @@ You can comment the block out afterwards to save space (and delete the converter
 Settings > Backup:
 
 - **Export** downloads a JSON file with all settings: cameras, zones, notifiers and the trigger token
-  (so your Action Rules keep working). With *Include passwords and keys* the file contains passwords in plain text – keep it safe.
+  (so your Action Rules keep working). Passwords and keys are left out unless you tick
+  *Include passwords and keys*. The file then contains them in plain text – keep it safe.
 - **Import** replaces all settings. SynoArgus first shows what would be added, changed and removed – cameras, notifications and
   where they send, the NAS address, who may log in – and saves nothing until you confirm. Passwords missing from the file keep
-  their current values, except where the address is different: those are left empty and listed.
+  their current values, except where the address is different: those are left empty and listed. If the file changes the NAS
+  address or who may log in, you have to enter the password of the Surveillance Station account.
 
 Images and history are not part of the export; they live in `data/captures` and `data/history.db`.
 Without secrets, webhook URLs, ntfy topics and camera stream addresses are masked too.
@@ -534,6 +563,13 @@ Every import is checked; invalid values are refused with the name of the field.
   Over http the password can be read on the way; the login page says so.
 - **A saved password belongs to its address.** If you change the address of the NAS, a notification or SSO, you have to enter the
   password again.
+- **Changing the NAS address or who may log in** requires the password that is saved for the Surveillance Station account, even
+  when you are logged in. Someone who gets hold of an open page can then not move SynoArgus to another NAS or let themselves in. If
+  you have forgotten it: set a new password for the account in DSM and enter it under Settings > Connection.
+- **Addresses are checked.** SynoArgus does not send anything to its own services, whatever the address looks like, and an address
+  may not contain a user name (`name@`). The live video program (go2rtc) has no network port at all.
+- **No statistics leave the NAS.** OpenVINO, and Ultralytics in the converter, otherwise send usage statistics to Google. Both are
+  turned off from 1.3.0.
 - **Log out everywhere** (Settings > Login and security) ends every session. Turning off a login method also ends its sessions.
 - Passwords and keys are stored in plain text in `data/config.json`, readable by root only. SynoArgus keeps the
   previous version as `config.json.bak` and uses it if the file cannot be read. If both are damaged SynoArgus locks itself
@@ -607,7 +643,28 @@ zone tighter or check *Show what the watch sees*. Try *Check presence with AI*.
 **The container will not stop**
 Before 0.8, an open Overview kept SynoArgus waiting when the container was stopped. From 0.8 it stops within a few
 seconds. Add `init: true` and `stop_grace_period: 15s` to your `docker-compose.yml` (see the one in the repository).
-If a container is stuck anyway: `sudo docker rm -f synoargus` over SSH, then *Build* the project again.
+
+**The container has a strange name and cannot be stopped**
+After a build the container sometimes keeps a temporary name such as `a1b2c3d4e5f6_synoargus`, and Container Manager can neither
+stop nor replace it. The script `tools/synoargus-container.sh` removes it and starts SynoArgus again. Settings, history and images
+are kept, since they are in the `data` folder. Set it up once:
+
+1. Put `synoargus-container.sh` in `docker/synoargus`, next to `docker-compose.yml`.
+2. DSM > Control Panel > **Task Scheduler** > Create > **Scheduled Task** > **User-defined script**.
+3. Name it e.g. *Restart SynoArgus*, choose the user **root** and clear **Enabled**, so that it only runs when you start it.
+4. Under *Task Settings*, write (change the volume if yours is another):
+
+   ```bash
+   sh /volume1/docker/synoargus/synoargus-container.sh restart
+   ```
+
+When it is needed: select the task and press **Run**. To see what it did: *Settings* in Task Scheduler can save the output to a
+folder, and *Action* > *View Result* shows it. `stop` instead of `restart` only removes the container, and `status` only shows what is
+found.
+
+The script only touches containers named exactly `synoargus` or 12 characters + `_synoargus`, never the converter or anything else.
+If not even a forced stop helps it says so. Then restart Container Manager in Package Center, which stops all your containers for a
+moment, and run the task again. Over SSH the same thing is `sudo docker rm -f <name>`, then *Build* the project.
 
 **Nothing happens when I press a button after an update**
 The browser may have kept old files. Reload the page; from 0.7 the files carry the version number and this is not needed.

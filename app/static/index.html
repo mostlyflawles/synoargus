@@ -36,6 +36,11 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="viewer" aria-label="Bild"><img id="viewerImg" alt=""><form method="dialog"><button class="btn" id="viewerClose">Stäng</button></form></dialog>
+<dialog id="askPw" aria-labelledby="askPwTitle"><form method="dialog">
+  <h3 id="askPwTitle">Bekräfta med lösenord</h3><p id="askPwText"></p>
+  <label class="f"><span id="askPwLabel">Lösenord</span><input type="password" id="askPwInput" autocomplete="off" data-nosave></label>
+  <div class="row"><button class="btn primary" id="askPwOk" value="ok">Bekräfta</button><button type="button" class="btn" id="askPwNo">Avbryt</button></div>
+</form></dialog>
 <script src="/static/guide.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/settings.js"></script>

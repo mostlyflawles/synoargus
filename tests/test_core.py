@@ -79,9 +79,10 @@ print("B webhook ok")
 
 sent = {}
 class FakeSMTP:
-    def __init__(self, host, port, timeout=None, context=None): sent.update(host=host, port=port)
-    def __enter__(self): return self
-    def __exit__(self, *a): return False
+    def __init__(self, timeout=None, context=None): pass
+    def connect(self, host, port): sent.update(host=host, port=port); return 220, b""
+    def quit(self): sent["quit"] = True
+    def close(self): pass
     def starttls(self, context=None): sent["tls"] = True
     def login(self, u, p): sent["login"] = (u, p)
     def send_message(self, msg): sent["msg"] = msg
@@ -130,7 +131,7 @@ resp = run(main.export_settings(R, secrets=0)); exp = json.loads(resp.body)
 assert exp["synology"]["password"] == "********" and exp["notifiers"][0]["bot_token"] == "********" and "secret" not in exp
 assert "attachment" in resp.headers["content-disposition"]
 exp["cameras"]["Hall"]["types"] = ["person", "dog"]; exp["auth"]["allowed_users"] = ["someone"]
-r = run(main.import_settings(R, exp)); assert r["cameras"] == 2
+r = run(main.import_settings(R, {**exp, "_confirm": config.get("synology", "password")})); assert r["cameras"] == 2
 assert config.get("synology", "password") == "hemligt" and config.get("notifiers")[0]["bot_token"] == "SECRET"
 assert config.get("cameras")["Hall"]["types"] == ["person", "dog"] and "anna" in config.get("auth", "allowed_users")
 resp = run(main.export_settings(R, secrets=1)); assert json.loads(resp.body)["synology"]["password"] == "hemligt"

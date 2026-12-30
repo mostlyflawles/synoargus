@@ -3,18 +3,19 @@ import asyncio
 import ipaddress
 import re
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from fastapi import HTTPException
 
-# Portar som bara är till för SynoArgus själv inne i containern: go2rtc (som kan starta program) och webbservern.
+# Portar som bara är till för SynoArgus själv inne i containern: webbservern, och porten go2rtc hade före 1.3.
 OWN_PORTS = (1984, 8686)
+DEFAULT_PORTS = {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322}
 MAX_BODY = 1024 * 1024
 MAX_IMPORT = 4 * 1024 * 1024
 
 
 class Blocked(ValueError):
-    """Adressen pekar på en tjänst inne i SynoArgus container."""
+    """Adressen pekar på en tjänst inne i SynoArgus container, eller går inte att tolka."""
 
 
 def origin(url):
@@ -22,10 +23,54 @@ def origin(url):
     url = str(url or "").strip()
     try:
         u = urlsplit(url)
-        port = u.port or {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322}.get(u.scheme.lower())
+        port = u.port or DEFAULT_PORTS.get(u.scheme.lower())
         return u.scheme.lower(), (u.hostname or "").lower(), port
     except ValueError:
         return "", url.lower(), None
+
+
+HOST_RE = re.compile(r"[A-Za-z0-9._-]{1,253}\Z")
+
+
+def parse(url, schemes=("http", "https")):
+    """(schema, värd, port) för en adress som alla program läser likadant. Annars Blocked: en adress som SynoArgus
+    kontroll läser på ett sätt och programmet som anropar på ett annat skulle kunna gå runt spärren."""
+    url = str(url or "")
+    bad = Blocked("Ogiltig adress / invalid address")
+    if url != url.strip() or re.search(r"[\x00-\x1f\x7f]", url):
+        raise bad
+    try:
+        u = urlsplit(url)
+        port = u.port
+    except ValueError:
+        raise bad
+    scheme = u.scheme.lower()
+    if scheme not in schemes or re.search(r"[\s\\]", u.netloc):
+        raise bad
+    where = u.netloc.rpartition("@")[2]
+    m = re.match(r"(?:\[([0-9A-Fa-f:.]+)\]|([^:\[\]]+))(?::([0-9]{1,5}))?\Z", where, re.A)
+    if not m:
+        raise bad
+    host = (m.group(1) or m.group(2)).lower()
+    if m.group(1):
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            raise bad
+    elif not HOST_RE.match(host):           # å, ä och ö i värdnamn skrivs om på olika sätt: skriv xn--…
+        raise bad
+    if m.group(3) and not 0 < port < 65536:
+        raise bad
+    return scheme, host, port or DEFAULT_PORTS[scheme]
+
+
+def plain_base(url):
+    """Är adressen bara schema, värd, port och ev. en mapp? Används där SynoArgus själv lägger till resten."""
+    try:
+        parse(url)
+    except Blocked:
+        return False
+    return not re.search(r"[@?#]", str(url))
 
 
 def _own_addresses():
@@ -38,12 +83,13 @@ def _own_addresses():
 
 
 def is_own(host, port):
+    """Går adressen till SynoArgus själv? Går namnet inte att slå upp räknas det som ja på de egna portarna."""
     if port not in OWN_PORTS or not host:
         return False
     try:
         found = {i[4][0].split("%")[0] for i in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
     except (OSError, UnicodeError):
-        return False                    # går inte att slå upp: anropet misslyckas av sig självt
+        return True
     own = _own_addresses()
     for a in found:
         ip = ipaddress.ip_address(a)
@@ -54,21 +100,27 @@ def is_own(host, port):
 
 
 async def check_target(url):
-    """Stoppar anrop till SynoArgus egna tjänster (en webhook till go2rtc skulle kunna styra den)."""
-    _, host, port = origin(url)
+    """Stoppar anrop till SynoArgus egna tjänster och adresser som inte går att tolka säkert."""
+    _, host, port = parse(url)
     if port in OWN_PORTS and await asyncio.to_thread(is_own, host, port):
         raise Blocked("Adressen går till en tjänst inne i SynoArgus / the address is a service inside SynoArgus")
 
 
-STREAM_RE = re.compile(r"^(rtsps?|https?)://[^\x00-\x20\x7f]+\Z", re.I)
-
-
 def stream_ok(url):
     """Videoadresser får bara vara rtsp eller http. go2rtc kan annars starta program (t.ex. exec:)."""
-    if not STREAM_RE.match(str(url or "")):
+    url = str(url or "")
+    try:
+        _, host, port = parse(url, ("rtsp", "rtsps", "http", "https"))
+    except Blocked:
         return False
-    _, host, port = origin(url)
-    return bool(host) and not is_own(host, port)
+    if " " in url:
+        return False
+    # go2rtc läser inställningar efter #. transport kan peka strömmen till en annan adress.
+    for part in url.split("#")[1:]:
+        k, _, v = unquote(part).partition("=")
+        if k.strip().lower() == "transport" and v.strip().lower() not in ("tcp", "udp"):
+            return False
+    return not is_own(host, port)
 
 
 class BodyLimit:

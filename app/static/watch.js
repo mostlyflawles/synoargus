@@ -130,7 +130,7 @@ async function renderWatch() {
   <div class="row"><button class="btn primary save-orig" id="wSave">${t('Spara')}</button>
     ${saved ? `<button class="btn danger" id="wDel">${t('Ta bort bevakningen')}</button>` : ''}</div>`;
 
-  $$('.camlist .chip').forEach(b => b.onclick = () => { if (b.dataset.cam === S.wcam || !confirmLeave()) return; S.wcam = b.dataset.cam; render(); });
+  $$('.camlist .chip').forEach(b => b.onclick = async () => { if (b.dataset.cam === S.wcam || !await confirmLeave()) return; S.wcam = b.dataset.cam; render(); });
 
   // ---- samla in och osparat
   const clampNum = (el) => { const v = Number(el.value); return Number.isFinite(v) ? v : 0; };
@@ -270,7 +270,7 @@ async function renderWatch() {
     saveLocked(e.target, () => api(`/api/watches/${enc}`, { method: 'PUT', body }));
   };
   if ($('#wDel')) $('#wDel').onclick = async () => {
-    if (!confirm(t('Ta bort bevakningen för {cam}?', { cam }))) return;
+    if (!await askYes(t('Ta bort bevakningen för {cam}?', { cam }), t('Ta bort bevakningen'))) return;
     S.dirty = null;
     try { await api(`/api/watches/${enc}`, { method: 'DELETE' }); render(); } catch (e) { toast(e.message, true); }
   };

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1 (build 27) – 2026-12-30
+**Appearance**
+- **Overview's timeline is easier to read**: the time shown is a dark line with an arrow and no longer almost the same colour as the alarms, the colours are stronger, and a row below explains them.
+- The pause button is a proper icon that shows what a tap does.
+- **SynoArgus asks in its own box** before something is removed, changed or left unsaved. The buttons say what happens, e.g. *Remove the camera*, instead of *OK*. Back answers no. (The browser still asks itself if the whole page is closed or reloaded with unsaved changes.)
+- Rows that fold out (*Help*, *More settings*, *Placeholders*, *Show raw data*, *What is new*) and the links in the guide have larger areas to tap.
+- Calibration writes out the hour with the most reactions, which could only be seen with a mouse before.
+- The *Test* page says that the camera's settings are used, not "the settings above".
+
 ## 1.3.0 (build 26) – 2026-12-30
 **Login and security**
 - **A new installation asks for a one-time code** that is only shown in the container's log. Existing installations are not affected.

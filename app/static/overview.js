@@ -3,7 +3,7 @@
 
 Object.assign(EN, {
   'Översikt': 'Overview', 'Live': 'Live', 'Föregående händelse': 'Previous event', 'Nästa händelse': 'Next event', 'Inga händelser': 'No events',
-  'Pausa / spela': 'Pause / play', 'Inga fler händelser – visar live': 'No more events – showing live',
+  'Inspelning': 'Recording', 'Larm': 'Alarm', 'Tiden som visas': 'The time shown', 'Inga fler händelser – visar live': 'No more events – showing live',
   'Ingen inspelning': 'No recording', 'Laddar…': 'Loading…', 'Bild varannan sekund': 'Image every other second',
   'Livevideo är inte tillgänglig ({e}). Kamerorna visas som bilder varannan sekund.': 'Live video is not available ({e}). The cameras are shown as images every other second.',
   'go2rtc saknas': 'go2rtc is missing', 'Ljud': 'Sound', 'Stäng': 'Close', 'Spela upp': 'Play', 'Pausa': 'Pause',
@@ -258,7 +258,7 @@ async function renderOverview() {
       <div class="ov-ctrl" id="ovCtrl">
         <button class="btn ev" data-c="prev" title="${t('Föregående händelse')}" aria-label="${t('Föregående händelse')}">${eventIcon(false)}</button>
         <button class="btn" data-c="-60">−1 min</button><button class="btn" data-c="-10">−10 s</button>
-        <button class="btn" data-c="pause" id="ovPause" title="${t('Pausa / spela')}" aria-label="${t('Pausa / spela')}">⏸</button>
+        <button class="btn" data-c="pause" id="ovPause" title="${t('Pausa')}" aria-label="${t('Pausa')}">${playIcon(true)}</button>
         <button class="btn" data-c="+10">+10 s</button><button class="btn" data-c="+60">+1 min</button>
         <span class="ov-break"></span>
         <button class="btn ev" data-c="next" title="${t('Nästa händelse')}" aria-label="${t('Nästa händelse')}">${eventIcon(true)}</button>
@@ -269,6 +269,7 @@ async function renderOverview() {
         <button class="btn primary" data-c="live" id="ovLive">LIVE</button>
       </div>
       <div class="ov-tlwrap"><div class="ov-tl" id="ovTl"><div class="ov-track" id="ovTrack"></div></div><div class="ov-cursor"></div></div>
+      <div class="ov-legend"><span><i class="rec"></i>${t('Inspelning')}</span><span><i class="al"></i>${t('Larm')}</span><span><i class="nu"></i>${t('Tiden som visas')}</span></div>
       <details class="more ov-help"><summary>${t('Hjälp')}</summary>
         <p class="small muted" style="margin:6px 0 0">${t('Tryck på en kamera för helskärm. Dra tidslinjen för att spela upp inspelningar. Tryck på datum och tid för att välja en tidpunkt.')}</p></details>
       ${S.cfg?.overview?.debug ? `<p class="small" style="margin:6px 0 0"><a href="#" id="ovRaw">${t('Visa rådata för felsökning')}</a> · <a href="#" id="ovRecTest">${t('Testa hämtning från Surveillance Station')}</a></p>` : ''}<pre class="raw" id="ovRawBox" hidden></pre>
@@ -326,11 +327,15 @@ async function renderOverview() {
     if (v) return Number(v.dataset.t0) + v.currentTime;
     const p = recPlayers().find(x => x.T); return p ? p.T : O.T;
   }
+  function showPlaying() {                                  // knappen visar vad ett tryck gör
+    const b = $('#ovPause'), text = O.playing ? t('Pausa') : t('Spela upp');
+    b.innerHTML = playIcon(O.playing); b.title = text; b.setAttribute('aria-label', text);
+  }
   function seek(T, keepPlaying = true) {
     if (!O.alive || !$('#ovLive')) return;
     if (T >= now() - 5) return goLive();
     O.mode = 'rec'; O.T = Math.round(T); O.playing = keepPlaying; O.follow = false; O.frozenAt = null;
-    $('#ovLive').classList.remove('primary'); $('#ovPause').textContent = O.playing ? '⏸' : '▶';
+    $('#ovLive').classList.remove('primary'); showPlaying();
     stopTiles();
     $$('.ov-tile[data-cam]', main).forEach(tile => startTile(tile, tile.dataset.cam, true));
     scrollTo(O.T);
@@ -338,7 +343,7 @@ async function renderOverview() {
   function goLive() {
     if (!O.alive || !$('#ovLive')) return;
     O.mode = 'live'; O.T = null; O.follow = true; O.playing = true; O.frozenAt = null;
-    $('#ovLive').classList.add('primary'); $('#ovPause').textContent = '⏸';
+    $('#ovLive').classList.add('primary'); showPlaying();
     drawGrid(); scrollTo(now());
   }
   // får inte alla knappar plats på en rad hamnar händelseknapparna på en egen rad
@@ -358,13 +363,13 @@ async function renderOverview() {
     if (c === 'pause') {
       if (O.mode === 'live') {                              // frys bilden; play går tillbaka till live
         if (O.frozenAt) return goLive();
-        O.frozenAt = now(); O.playing = false; $('#ovPause').textContent = '▶';
+        O.frozenAt = now(); O.playing = false; showPlaying();
         O.players.forEach(p => { p.frozen = true; });
         O.timers.forEach(clearInterval); O.timers = [];
         $$('.ov-tile video', main).forEach(v => v.pause());
         return;
       }
-      O.playing = !O.playing; $('#ovPause').textContent = O.playing ? '⏸' : '▶';
+      O.playing = !O.playing; showPlaying();
       recPlayers().forEach(p => { if (O.playing) p.resume(); else p.video.pause(); });
       return;
     }
@@ -563,6 +568,10 @@ const OVERVIEW_PRE = 3;
 function eventIcon(next) {
   const bell = '<path d="M7 15v-4a5 5 0 0 1 10 0v4l1.5 2h-13zM10.5 20h3"/>';
   return `<svg viewBox="0 0 36 24" width="33" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${next ? `${bell}<path d="M26 7l5 5-5 5"/>` : `<path d="M10 7l-5 5 5 5"/><g transform="translate(12 0)">${bell}</g>`}</svg>`;
+}
+
+function playIcon(playing) {
+  return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">${playing ? '<rect x="5" y="4" width="5" height="16" rx="1.2"/><rect x="14" y="4" width="5" height="16" rx="1.2"/>' : '<path d="M7 4.2v15.6a1 1 0 0 0 1.5.86l12.6-7.8a1 1 0 0 0 0-1.72L8.5 3.34A1 1 0 0 0 7 4.2z"/>'}</svg>`;
 }
 
 function layoutIcon(k) {

@@ -382,7 +382,8 @@ The **Overview** tab shows all cameras at once, much like Multi View in Surveill
   (after the last one: live); if they do not fit on one row, the event buttons get a row of their own. An event is played from
   3 s before it. Pause in live freezes the picture; ▶ returns to live. Below the buttons: the date and time of what is
   shown, with **LIVE** next to them. The help text is folded under *Help*.
-- **Timeline** at the bottom: recordings from Surveillance Station (blue) and SynoArgus events (orange). Drag it to play
+- **Timeline** at the bottom: recordings from Surveillance Station (blue) and SynoArgus alarms (orange). The arrow and line in the
+  middle are the time shown, and a row below explains the colours. Drag it to play
   from that point; scroll to the left to load earlier days.
 
 How it works:

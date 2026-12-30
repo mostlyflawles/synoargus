@@ -87,7 +87,10 @@ const EN = {
   'Zoner och analysområde': 'Zones and analysis area', 'Rita zon': 'Draw zone', 'Rita analysområde': 'Draw analysis area', 'Analysområde': 'Analysis area', 'av bilden': 'of the image',
   'Inget analysområde – AI:n tittar på hela bilden.': 'No analysis area – the AI looks at the whole image.',
   'Analysområde (valfritt): AI:n tittar bara inom den blå rutan, men i full upplösning. Då syns små personer långt bort mycket bättre, eftersom hela bilden annars krymps till modellens storlek (t.ex. 640 px). Fungerar bäst med Bildkvalitet Hög.': 'Analysis area (optional): the AI only looks inside the blue box, but at full resolution. Small people far away are then found much better, because the whole image is otherwise shrunk to the model size (e.g. 640 px). Works best with image quality High.',
-  'Kör AI:n med inställningarna ovan (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.': 'Runs the AI with the settings above (including unsaved) without sending alarms. Green boxes are zones, dashed blue the analysis area, red accepted detections, grey the rest.',
+  'Lämna utan att spara': 'Leave without saving', 'Stanna kvar': 'Stay', 'Avbryt kalibreringen': 'Stop the calibration', 'Fortsätt mäta': 'Keep measuring',
+  'Spara värdena': 'Save the values', 'Ta bort kameran': 'Remove the camera', 'Ta bort notifieringen': 'Remove the notification',
+  'Flest kl. {a}–{b}: {n}': 'Most at {a}–{b}: {n}',
+  'Kör AI:n med kamerans inställningar (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.': 'Runs the AI with the camera\'s settings (including unsaved) without sending alarms. Green boxes are zones, dashed blue the analysis area, red accepted detections, grey the rest.',
   'Motsvarar strömprofilerna i Surveillance Station. Hög (huvudströmmen) ger AI:n flest pixlar och rekommenderas; Balanserad och Låg kan vara kamerans mindre extraström, där personer långt bort blir för små.': 'Matches the stream profiles in Surveillance Station. High (the main stream) gives the AI the most pixels and is recommended; Balanced and Low may be the camera\'s smaller substream, where people far away become too small.', 'Stäng': 'Close',
   // kameror
   'Hämta från Surveillance Station': 'Fetch from Surveillance Station', 'Inga kameror. Hämta dem från Surveillance Station.': 'No cameras. Fetch them from Surveillance Station.',
@@ -398,6 +401,15 @@ function askPassword(text) {
   d.showModal(); inp.focus();
   return new Promise(done => d.addEventListener('close', () => { const v = inp.value; inp.value = ''; done(d.returnValue === 'ok' && v ? v : null); }, { once: true }));
 }
+/* Fråga i egen ruta: knappen säger vad som händer. Tillbaka och Esc räknas som nej. no = '' visar bara en knapp. */
+function askYes(text, ok, { danger = true, no = t('Avbryt') } = {}) {
+  const d = $('#askYes'), b = $('#askYesOk');
+  $('#askYesText').textContent = text; d.returnValue = '';
+  b.textContent = ok; b.className = 'btn ' + (danger ? 'danger' : 'primary');
+  $('#askYesNo').textContent = no; $('#askYesNo').hidden = !no;
+  d.showModal();
+  return new Promise(done => d.addEventListener('close', () => done(d.returnValue === 'ok'), { once: true }));
+}
 async function withPassword(send) {
   for (let pw; ;) {
     try { return await send(pw); }
@@ -408,9 +420,9 @@ async function withPassword(send) {
     }
   }
 }
-function confirmLeave() {
+async function confirmLeave() {
   if (!isDirty()) return true;
-  if (!confirm(t('Du har ändringar som inte är sparade. Lämna ändå?'))) return false;
+  if (!await askYes(t('Du har ändringar som inte är sparade. Lämna ändå?'), t('Lämna utan att spara'), { no: t('Stanna kvar') })) return false;
   S.dirty = null; return true;
 }
 window.addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
@@ -448,8 +460,8 @@ async function pollSynology() {
   try { setSynPill(await api('/api/synology/status')); } catch (e) { /* */ }
   synTimer = setTimeout(pollSynology, 30000);
 }
-function go(tab, sub) {
-  if (!confirmLeave()) return;
+async function go(tab, sub) {
+  if (isDirty() && !await confirmLeave()) return;
   S.tab = tab; S.camPage = '';
   if (sub !== undefined) { S.sub = sub; try { localStorage.setItem('synoargus.sub', sub); } catch (e) { /* */ } }
   remember(); render(); window.scrollTo(0, 0);
@@ -472,9 +484,11 @@ window.addEventListener('popstate', e => {
   if (S.layer) { const close = S.layer; S.layer = null; close(true); return; }
   if ($('#viewer').open) { $('#viewer').close(); return; }
   if ($('#askPw').open) { $('#askPw').close(); remember(); return; }
+  if ($('#askYes').open) { $('#askYes').close(); remember(); return; }
   const h = e.state; if (!h || !S.state?.logged_in) return;
   if (S.showCam && S.tab === 'settings' && S.sub === 'cameras' && h.tab === S.tab && h.sub === S.sub && h.cam === S.cam) return S.showCam(h.page, false);
-  if (!confirmLeave()) { remember(); return; }
+  // osparat: stå kvar på sidan medan frågan visas, och gå tillbaka först när svaret är ja
+  if (isDirty()) { remember(); confirmLeave().then(ok => { if (ok) history.back(); }); return; }
   Object.assign(S, { tab: h.tab, sub: h.sub, cam: h.cam, camPage: h.page }); render();
 });
 
@@ -548,7 +562,7 @@ $$('#nav button').forEach(b => b.addEventListener('click', () => (b.dataset.tab 
 $('#modePill').addEventListener('click', () => go('status'));
 $('#watchPill').addEventListener('click', () => { S.wcam = S.state.watch || S.wcam; go('settings', 'watch'); });
 $('#logoutBtn').addEventListener('click', async () => {
-  if (!confirmLeave()) return;
+  if (!await confirmLeave()) return;
   try { await api('/api/logout', { method: 'POST' }); } catch (e) { if (S.state.logged_in) return toast(t('Kunde inte logga ut: {e}', { e: e.message }), true); }
   S.state.logged_in = false; render();
 });
@@ -732,7 +746,7 @@ function renderCameras() {
   </div>
   <div id="camEdit"></div>`;
   if ($('#noticeOk')) $('#noticeOk').onclick = () => { S.notice = ''; $('#noticeOk').parentElement.remove(); };
-  $$('.camlist .chip').forEach(b => b.onclick = () => { if (b.dataset.cam === S.cam || !confirmLeave()) return; S.cam = b.dataset.cam; S.camPage = ''; remember(); render(); });
+  $$('.camlist .chip').forEach(b => b.onclick = async () => { if (b.dataset.cam === S.cam || !await confirmLeave()) return; S.cam = b.dataset.cam; S.camPage = ''; remember(); render(); });
   $('#fetchCams').onclick = async () => {
     try {
       const { cameras } = await api('/api/ss/cameras');
@@ -803,7 +817,7 @@ function renderCamEditor(cam) {
   <section data-page="test" hidden>${title('test')}
   <div class="panel">
     <div class="row" style="margin-bottom:10px"><button class="btn" id="testCam">${t('Ta bild och analysera')}</button><button class="btn" id="liveBtn">▶ ${t('Live')}</button></div>
-    <p class="muted small" style="margin-top:0">${t('Kör AI:n med inställningarna ovan (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.')}</p>
+    <p class="muted small" style="margin-top:0">${t('Kör AI:n med kamerans inställningar (även osparade) utan att skicka larm. Gröna rutor är zoner, blå streckad analysområdet, röda godkända träffar, grå övriga.')}</p>
     <div id="liveBox" class="livebox" hidden>
       <img id="liveImg" alt="">
       <div class="livebar">
@@ -1080,9 +1094,9 @@ function renderCamEditor(cam) {
     if (r?.walk) setPriority(r.walk.until);
     body.onclick = async e => {
       const a = e.target.dataset.cal; if (!a) return;
-      if (a === 'stop' && !confirm(t('Avbryta kalibreringen? Rapporten byggs på det som hunnit samlas in.'))) return;
-      if (a === 'apply' && !confirm(t('Spara de föreslagna värdena i Surveillance Station?'))) return;
-      if (a === 'walk' && !confirm(t('Under 90 sekunder går kalibreringen före larm. Larm från alla kameror kan komma upp till 90 sekunder sent. Starta?'))) return;
+      if (a === 'stop' && !await askYes(t('Avbryta kalibreringen? Rapporten byggs på det som hunnit samlas in.'), t('Avbryt kalibreringen'), { no: t('Fortsätt mäta') })) return;
+      if (a === 'apply' && !await askYes(t('Spara de föreslagna värdena i Surveillance Station?'), t('Spara värdena'), { danger: false })) return;
+      if (a === 'walk' && !await askYes(t('Under 90 sekunder går kalibreringen före larm. Larm från alla kameror kan komma upp till 90 sekunder sent. Starta?'), t('Starta'), { danger: false })) return;
       e.target.disabled = true;
       try {
         await api(`/api/cameras/${enc}/calibration`, { method: 'POST', body: { action: a, hours: Number(($('#calHours') || {}).value || 24) } });
@@ -1146,7 +1160,7 @@ function renderCamEditor(cam) {
     catch (e) { toast(e.message, true); }
   };
   $('#delCam').onclick = async () => {
-    if (!confirm(t('Ta bort {name} från SynoArgus? (Kameran i Surveillance Station påverkas inte.)', { name: cam.name }))) return;
+    if (!await askYes(t('Ta bort {name} från SynoArgus? (Kameran i Surveillance Station påverkas inte.)', { name: cam.name }), t('Ta bort kameran'))) return;
     try {
       const r = await api('/api/cameras/' + enc, { method: 'DELETE' });
       S.dirty = null; S.notice = [
@@ -1233,6 +1247,7 @@ function calHtml(r, active, camName) {
     head = `<p><b>${r.status === 'done' ? t('Klar') : t('Avbruten')}</b> · ${fmtTime(r.started)} – ${fmtTime(rep.ends && rep.ends < now ? rep.ends : now)}</p>`;
   }
   const maxH = Math.max(1, ...(rep.hours || [0]));
+  const top = (rep.hours || []).indexOf(maxH), hh = h => String(h % 24).padStart(2, '0');       // -1: inga reaktioner
   const bars = (rep.hours || []).map((v, h) => `<div class="hbar" title="${String(h).padStart(2, '0')}:00 – ${v}"><div style="height:${Math.round(v / maxH * 100)}%"></div><span>${h % 6 === 0 ? h : ''}</span></div>`).join('');
   const dn = (lab, x) => x ? `<tr><td>${lab}</td><td>${x.pairs}</td><td>${x.targets}</td><td>${x.reactions}</td><td>${x.reactions ? Math.round(x.noise_reactions / x.reactions * 100) + ' %' : '–'}</td></tr>` : '';
   const p = rep.proposal;
@@ -1262,7 +1277,7 @@ function calHtml(r, active, camName) {
       <div><b>${rep.pairs ?? 0}</b><span>${t('bildpar')}</span></div>
       <div><b>${rep.target_pairs ?? 0}</b><span>${t('mål i rörelse')}</span></div>
     </div>
-    <div class="muted small">${t('Reaktioner per timme')}</div>
+    <div class="muted small">${t('Reaktioner per timme')}${top >= 0 ? ` · <b>${t('Flest kl. {a}–{b}: {n}', { a: hh(top), b: hh(top + 1), n: maxH })}</b>` : ''}</div>
     <div class="hbars">${bars}</div>
     <table class="small"><tr><th></th><th>${t('Bildpar')}</th><th>${t('Mål')}</th><th>${t('Reaktioner')}</th><th>${t('Brus')}</th></tr>${dn(t('Dag'), rep.day)}${dn(t('Natt'), rep.night)}</table>
     ${prop}
@@ -1357,7 +1372,7 @@ function drawNotifiers() {
         el.classList.toggle('on');
         const w = p.querySelector('.nwarn'); if (w) w.innerHTML = notifierWarnings(n);
       } else if (el.dataset.act === 'del') {
-        if (confirm(t('Ta bort notifieringen?'))) { NOTI.splice(Number(p.dataset.i), 1); drawNotifiers(); }
+        if (await askYes(t('Ta bort notifieringen?'), t('Ta bort notifieringen'))) { NOTI.splice(Number(p.dataset.i), 1); drawNotifiers(); }
       } else if (el.dataset.act === 'test') {
         if (!n.id) return toast(t('Spara först'), true);
         el.disabled = true;

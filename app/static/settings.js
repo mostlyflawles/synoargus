@@ -2,6 +2,7 @@
 'use strict';
 
 Object.assign(EN, {
+  'Radera allt': 'Delete everything',
   'Övervakning': 'Monitoring', 'System': 'System', 'Anslutning': 'Connection', 'AI-modell': 'AI model', 'Inloggning och säkerhet': 'Login and security',
   'App och språk': 'App and language', 'Fel': 'Error', 'Hämtar…': 'Loading…', 'Alla inställningar': 'All settings',
   '1 kamera på': '1 camera on', '{n} kameror på': '{n} cameras on', '{n} av': '{n} off', 'Inga kameror tillagda': 'No cameras added',
@@ -208,7 +209,7 @@ const SET_PAGES = {
       const show = async () => { let s = ''; try { s = usageText(await api('/api/storage')); } catch (e) { /* */ } if ($('#stoUsage')) $('#stoUsage').textContent = s; };
       show();
       $('#clearEvents').onclick = async () => {
-        if (!confirm(t('Radera alla händelser och bilder? Det går inte att ångra.'))) return;
+        if (!await askYes(t('Radera alla händelser och bilder? Det går inte att ångra.'), t('Radera allt'))) return;
         try { const r = await api('/api/events', { method: 'DELETE' }); toast(t('{n} händelser raderades', { n: r.deleted })); show(); } catch (e) { toast(e.message, true); }
       };
     },
@@ -256,14 +257,14 @@ const SET_PAGES = {
       $('#ctlCam').onchange = url; $('#ctlAct').onchange = url; url();
       $('#logoutAll').onclick = async () => {
         const key = $('#logoutKey').checked;
-        if (!confirm(t('Logga ut alla enheter, även den här?') + (key ? ' ' + t('Nyckeln byts också: alla gamla adresser slutar fungera direkt.') : ''))) return;
+        if (!await askYes(t('Logga ut alla enheter, även den här?') + (key ? ' ' + t('Nyckeln byts också: alla gamla adresser slutar fungera direkt.') : ''), t('Logga ut överallt'))) return;
         try {
           const r = await api('/api/logout-all', { method: 'POST', body: { new_key: key } });
-          if (r.key?.failed.length) alert(t('Kunde inte uppdatera regeln för {c}. Öppna kameran > Koppling och uppdatera adressen.', { c: r.key.failed.join(', ') }));
+          if (r.key?.failed.length) await askYes(t('Kunde inte uppdatera regeln för {c}. Öppna kameran > Koppling och uppdatera adressen.', { c: r.key.failed.join(', ') }), t('Stäng'), { danger: false, no: '' });
           S.dirty = null; S.state.logged_in = false; render(); } catch (e) { toast(e.message, true); }
       };
       $('#rotate').onclick = async () => {
-        if (!confirm(t('Byta nyckel? Alla gamla adresser slutar fungera direkt.'))) return;
+        if (!await askYes(t('Byta nyckel? Alla gamla adresser slutar fungera direkt.'), t('Byt nyckel'))) return;
         $('#rotate').disabled = true;
         try {
           const r = await api('/api/token/rotate', { method: 'POST' });

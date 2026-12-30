@@ -5,19 +5,10 @@ Repot är publikt. Därför står säkerhetspunkterna bara med nummer och områd
 
 ## Måsten
 
-- Prova bygge 26 på den riktiga NAS:en: inloggning, larm, livebild och att *Status* inte visar något fel. Testerna har bara en låtsas-NAS.
+- Prova bygge 26 och 27 på den riktiga NAS:en och telefonen: inloggning, larm, livebild, tidslinjen i Översikt och att *Status* inte visar något fel. Testerna har bara en låtsas-NAS.
 - Prova konverteraren hela vägen nästa gång den används. Kontrollen är provad med riktiga modellfiler, men inte exporten till OpenVINO.
 
 ## Förslag
-
-### Bygge 27: utseende
-- **D1** Större tryckytor på telefon: Hjälp, Ytterligare inställningar, Visa rådata, Platshållare och länkarna i guiden. Målet är 44 px.
-- **D2** Översiktens tidslinje: strecket för nu och larmen har nästan samma färg.
-- **D3** Förklara tidslinjens färger på en rad under den.
-- **D4** Rita pausknappen som ikon.
-- **D5** Sidan Testa säger "med inställningarna ovan". Skriv "med kamerans inställningar".
-- **D6** Egen ruta i stället för webbläsarens vid borttagning (10 ställen).
-- **D8** Kalibreringens staplar visar inga värden på telefon. Skriv ut högsta timmen.
 
 ### Senare
 - **S16** Egen användare i containern. Måste provas med grafikkretsen och rättigheterna i `data`.
